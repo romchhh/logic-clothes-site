@@ -24,6 +24,7 @@ export default function ProductCard({
   const src = product.images[0] || "/assets/hero.png";
   const title = productName(product, lang);
   const onSale = productOnSale(product);
+  const showSewHint = !product.inStock;
 
   return (
     <article className="product" data-product-id={product.id}>
@@ -76,6 +77,9 @@ export default function ProductCard({
         </div>
         <div className="product-info">
           <div className="product-info-text">
+            {showSewHint ? (
+              <p className="product-avail">{t.product.cardOutOfStock}</p>
+            ) : null}
             <div className="product-name">{title}</div>
           </div>
           <div className="product-price">

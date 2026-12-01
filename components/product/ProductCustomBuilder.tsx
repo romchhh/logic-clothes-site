@@ -2,7 +2,11 @@
 
 import { useMemo, useState, type CSSProperties } from "react";
 import ProductDiscussOrder from "@/components/product/ProductDiscussOrder";
-import { getPaletteColor, getPaletteGroups } from "@/lib/colorPalette";
+import {
+  getPaletteGroups,
+  paintGroupPreviewHex,
+  type PaletteGroup,
+} from "@/lib/colorPalette";
 import { SIZE_ROW_BASE, SIZE_ROW_MORE } from "@/lib/productSizes";
 import ProductSizeBoard from "@/components/product/ProductSizeBoard";
 import ProductSizeChartDisclosure from "@/components/product/ProductSizeChartDisclosure";
@@ -11,8 +15,9 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { Locale } from "@/lib/i18n/config";
 import type { Product } from "@/lib/types";
 
-function dabStyle(hex: string, shadeId: string): CSSProperties {
-  const isMulti = shadeId === "multi" || hex.toUpperCase() === "#FFFFFF";
+function dabStyle(hex: string, shadeId?: string): CSSProperties {
+  const isMulti =
+    shadeId === "multi" || hex.toUpperCase() === "#FFFFFF";
   return {
     background: isMulti
       ? "conic-gradient(from 120deg, #c4282e, #e06a28, #e8c84a, #3f7a4e, #1a3a5c, #6a3a7a, #e868a0, #c4282e)"
@@ -20,6 +25,10 @@ function dabStyle(hex: string, shadeId: string): CSSProperties {
     borderRadius: 0,
     filter: isMulti ? undefined : "saturate(1.35)",
   };
+}
+
+function groupLabel(group: PaletteGroup, lang: Locale): string {
+  return lang === "en" ? group.labelEn : group.label;
 }
 
 export default function ProductCustomBuilder({
@@ -43,29 +52,27 @@ export default function ProductCustomBuilder({
   const groups = getPaletteGroups();
 
   const [size, setSize] = useState<string | null>(initialSize);
-  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
-  // Always start blank — do not inherit PDP / product colour.
-  const [shadeIds, setShadeIds] = useState<string[]>([]);
+  // Multi-select whole palettes (not individual shades).
+  const [groupIds, setGroupIds] = useState<string[]>([]);
   const [customMeasures, setCustomMeasures] = useState(false);
   const [height, setHeight] = useState("");
   const [bust, setBust] = useState("");
   const [waist, setWaist] = useState("");
   const [hips, setHips] = useState("");
 
-  const openGroup = groups.find((g) => g.id === openGroupId) ?? null;
+  const selectedGroups = useMemo(
+    () => groups.filter((g) => groupIds.includes(g.id)),
+    [groups, groupIds]
+  );
 
-  const shadeLabels = useMemo(
-    () =>
-      shadeIds
-        .map((id) => getPaletteColor(id))
-        .filter(Boolean)
-        .map((c) => (lang === "en" ? c!.labelEn : c!.label)),
-    [shadeIds, lang]
+  const paletteLabels = useMemo(
+    () => selectedGroups.map((g) => groupLabel(g, lang)),
+    [selectedGroups, lang]
   );
 
   const note = [
-    shadeLabels.length
-      ? `${lang === "uk" ? "кольори" : "colours"}: ${shadeLabels.join(", ")}`
+    paletteLabels.length
+      ? `${lang === "uk" ? "палітри" : "palettes"}: ${paletteLabels.join(", ")}`
       : "",
     height && `${lang === "uk" ? "зріст" : "height"} ${height}`,
     bust && `${lang === "uk" ? "груди" : "bust"} ${bust}`,
@@ -75,22 +82,20 @@ export default function ProductCustomBuilder({
     .filter(Boolean)
     .join(", ");
 
-  function toggleShade(id: string) {
-    setShadeIds((prev) =>
+  function toggleGroup(id: string) {
+    setGroupIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   }
 
   const hasPicks =
-    shadeIds.length > 0 ||
-    openGroupId != null ||
+    groupIds.length > 0 ||
     size != null ||
     customMeasures ||
     Boolean(height || bust || waist || hips);
 
   function resetAll() {
-    setShadeIds([]);
-    setOpenGroupId(null);
+    setGroupIds([]);
     setSize(null);
     setCustomMeasures(false);
     setHeight("");
@@ -116,23 +121,22 @@ export default function ProductCustomBuilder({
       <p className="pdp-builder-lead">{t.product.customOrderLead}</p>
 
       <p className="pdp-builder-label">
-        {lang === "uk" ? "бажані кольори" : "desired colours"}
+        {lang === "uk" ? "бажані палітри" : "desired palettes"}
       </p>
       <div className="pdp-palette-row pdp-palette-row--cards pdp-builder-palettes">
         {groups.map((group) => {
-          const label = lang === "en" ? group.labelEn : group.label;
-          const isOpen = openGroupId === group.id;
-          const hasPick = group.shades.some((s) => shadeIds.includes(s.id));
+          const label = groupLabel(group, lang);
+          const on = groupIds.includes(group.id);
           return (
             <button
               key={group.id}
               type="button"
               className={`pdp-palette-item pdp-palette-item--card${
-                isOpen || hasPick ? " is-on" : ""
-              }${hasPick ? " is-current" : ""}${isOpen ? " is-open" : ""}`}
-              aria-pressed={isOpen}
+                on ? " is-on is-current" : ""
+              }`}
+              aria-pressed={on}
               title={label}
-              onClick={() => setOpenGroupId(group.id)}
+              onClick={() => toggleGroup(group.id)}
             >
               <span className="pdp-palette-card-grid" aria-hidden>
                 {group.shades.slice(0, 9).map((shade) => (
@@ -149,44 +153,35 @@ export default function ProductCustomBuilder({
         })}
       </div>
 
-      {openGroup ? (
-        <div
-          className="pdp-palette-shades"
-          role="group"
-          aria-label={
-            lang === "en"
-              ? `Shades — ${openGroup.labelEn}`
-              : `Відтінки — ${openGroup.label}`
-          }
-        >
-          {openGroup.shades.map((shade) => {
-            const label = lang === "en" ? shade.labelEn : shade.label;
-            const on = shadeIds.includes(shade.id);
-            return (
+      {selectedGroups.length ? (
+        <>
+          <div
+            className="pdp-builder-picked-palettes"
+            role="list"
+            aria-label={t.product.customOrderSelected}
+          >
+            {selectedGroups.map((group) => (
               <button
-                key={shade.id}
+                key={group.id}
                 type="button"
-                className={`pdp-palette-shade${on ? " is-current is-pinned" : ""}`}
-                title={label}
-                aria-pressed={on}
-                onClick={() => toggleShade(shade.id)}
+                role="listitem"
+                className="pdp-builder-picked-swatch"
+                title={groupLabel(group, lang)}
+                aria-label={`${groupLabel(group, lang)} — ${t.catalog.reset}`}
+                onClick={() => toggleGroup(group.id)}
               >
                 <span
-                  className="pdp-palette-shade-swatch"
-                  style={dabStyle(shade.hex, shade.id)}
+                  className="pdp-builder-picked-swatch-fill"
+                  style={dabStyle(paintGroupPreviewHex(group), group.id)}
                   aria-hidden
                 />
-                <span className="pdp-palette-shade-name">{label}</span>
               </button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {shadeLabels.length ? (
-        <p className="pdp-builder-note">
-          {t.product.customOrderSelected}: {shadeLabels.join(" · ")}
-        </p>
+            ))}
+          </div>
+          <p className="pdp-builder-note">
+            {t.product.customOrderSelected}: {paletteLabels.join(" · ")}
+          </p>
+        </>
       ) : null}
 
       {product.lengthOptions && product.lengthOptions.length > 0 ? (
@@ -293,7 +288,7 @@ export default function ProductCustomBuilder({
         lang={lang}
         productId={product.id}
         productName={product.name}
-        shadeLabel={[shadeLabels.join(" · ") || product.color, size, note]
+        shadeLabel={[paletteLabels.join(" · ") || product.color, size, note]
           .filter(Boolean)
           .join(" · ")}
         label={t.product.customOrderCta}

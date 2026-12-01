@@ -1,4 +1,8 @@
 import type { Category } from "@/lib/categories";
+import {
+  categoryLooksLikeNewest,
+  categoryLooksLikeSale,
+} from "@/lib/catalogCollections";
 import type { Locale } from "@/lib/i18n/config";
 
 export type CatalogNavEntry =
@@ -10,11 +14,20 @@ const ALL_LABEL: Record<Locale, string> = {
   en: "view all",
 };
 
+const NEWEST_LABEL: Record<Locale, string> = {
+  uk: "дивитись найновіше",
+  en: "view newest",
+};
+
 function localeCollator(lang: Locale) {
   return new Intl.Collator(lang === "uk" ? "uk" : "en", {
     sensitivity: "base",
     numeric: true,
   });
+}
+
+function blob(cat: Category): string {
+  return `${cat.id} ${cat.label.uk} ${cat.label.en}`.toLowerCase();
 }
 
 function ensureAllCategory(categories: Category[]): Category {
@@ -44,7 +57,30 @@ function withSaleLabel(cat: Category): Category {
   };
 }
 
-/** Flat storefront order: дивитись усе → A–Z → SALE */
+function withNewestLabel(cat: Category): Category {
+  return {
+    ...cat,
+    label: { ...NEWEST_LABEL },
+  };
+}
+
+/** Prefer system `new`, then first «найновіше» row — never both. */
+export function pickNewestCategory(
+  categories: Category[]
+): Category | undefined {
+  const newest = categories.filter((c) => categoryLooksLikeNewest(c));
+  if (!newest.length) return undefined;
+  return (
+    newest.find((c) => c.id === "new") ??
+    newest.find((c) => c.id === "new-ideas") ??
+    newest[0]
+  );
+}
+
+/**
+ * Flat storefront order:
+ * дивитись усе → дивитись найновіше → A–Z (без найновіше) → SALE
+ */
 export function orderCatalogCategories(
   categories: Category[],
   lang: Locale
@@ -55,10 +91,21 @@ export function orderCatalogCategories(
     seen.add(c.id);
     return true;
   });
+
   const all = ensureAllCategory(visible);
-  const saleRaw = visible.find((c) => c.id === "sale");
+  const newestRaw = pickNewestCategory(visible);
+  const saleRaw =
+    visible.find((c) => c.id === "sale") ??
+    visible.find((c) => categoryLooksLikeSale(c));
+
   const middle = visible
-    .filter((c) => c.id !== "all" && c.id !== "sale")
+    .filter(
+      (c) =>
+        c.id !== "all" &&
+        c.id !== "sale" &&
+        !categoryLooksLikeNewest(c) &&
+        !categoryLooksLikeSale(c)
+    )
     .slice()
     .sort((a, b) =>
       localeCollator(lang).compare(
@@ -69,25 +116,80 @@ export function orderCatalogCategories(
 
   return [
     all,
+    ...(newestRaw ? [withNewestLabel(newestRaw)] : []),
     ...middle,
     ...(saleRaw ? [withSaleLabel(saleRaw)] : []),
   ];
 }
 
-/** Same order with blank spacer rows after «усе» and before SALE. */
+/**
+ * Lead collage photos (heads-friendly cover shots), then the rest.
+ * Order: головні убори → сукні → тренчі → сумки та шопери.
+ */
+const COLLAGE_LEAD_MATCHERS: Array<(cat: Category) => boolean> = [
+  (c) => /головн|headwear|\bhats?\b/.test(blob(c)),
+  (c) => /сукн|\bdress/.test(blob(c)) && !/тренч|trench/.test(blob(c)),
+  (c) => {
+    const uk = c.label.uk.trim().toLowerCase();
+    if (uk === "тренчі" || uk === "тренч") return true;
+    if (c.id === "trenches" || c.id === "trench") return true;
+    return /^тренчі$|^trenches?$/i.test(uk);
+  },
+  (c) => /сумк|шопер|\bbags?\b|shopper/.test(blob(c)),
+];
+
+export function orderCollageCategories(
+  categories: Category[],
+  lang: Locale
+): Category[] {
+  const ordered = orderCatalogCategories(categories, lang);
+  const apparel = ordered.filter(
+    (c) =>
+      c.id !== "all" &&
+      !categoryLooksLikeNewest(c) &&
+      !categoryLooksLikeSale(c) &&
+      c.id !== "sale"
+  );
+
+  const used = new Set<string>();
+  const lead: Category[] = [];
+  for (const match of COLLAGE_LEAD_MATCHERS) {
+    const found = apparel.find((c) => !used.has(c.id) && match(c));
+    if (found) {
+      lead.push(found);
+      used.add(found.id);
+    }
+  }
+
+  const rest = apparel.filter((c) => !used.has(c.id));
+  return [...lead, ...rest];
+}
+
+/** Same order with blank spacer rows after «усе», after «найновіше», before SALE. */
 export function catalogNavEntries(
   categories: Category[],
   lang: Locale
 ): CatalogNavEntry[] {
   const ordered = orderCatalogCategories(categories, lang);
   const all = ordered.find((c) => c.id === "all");
-  const sale = ordered.find((c) => c.id === "sale");
-  const middle = ordered.filter((c) => c.id !== "all" && c.id !== "sale");
+  const newest = ordered.find((c) => categoryLooksLikeNewest(c));
+  const sale = ordered.find((c) => c.id === "sale" || categoryLooksLikeSale(c));
+  const middle = ordered.filter(
+    (c) =>
+      c.id !== "all" &&
+      !categoryLooksLikeNewest(c) &&
+      c.id !== "sale" &&
+      !categoryLooksLikeSale(c)
+  );
 
   const out: CatalogNavEntry[] = [];
   if (all) out.push({ type: "category", category: all });
-  if (middle.length) {
+  if (newest) {
     out.push({ type: "spacer", key: "after-all" });
+    out.push({ type: "category", category: newest });
+  }
+  if (middle.length) {
+    out.push({ type: "spacer", key: "after-newest" });
     const seenLabels = new Set<string>();
     for (const category of middle) {
       const key = catalogCategoryDisplayLabel(category, lang)
@@ -109,7 +211,10 @@ export function catalogCategoryDisplayLabel(
   cat: Category,
   lang: Locale
 ): string {
-  if (cat.id === "sale") return "SALE";
+  if (cat.id === "sale" || categoryLooksLikeSale(cat)) return "SALE";
   if (cat.id === "all") return ALL_LABEL[lang] || ALL_LABEL.uk;
+  if (categoryLooksLikeNewest(cat)) {
+    return NEWEST_LABEL[lang] || NEWEST_LABEL.uk;
+  }
   return cat.label[lang] || cat.label.uk;
 }

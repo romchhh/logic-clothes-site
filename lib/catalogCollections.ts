@@ -6,11 +6,10 @@ const NEWEST_LABEL_EN = /newest|new\s*in/i;
 
 /** Collections «найновіше» — not the per-product `products.category` field. */
 export function categoryLooksLikeNewest(cat: Category): boolean {
-  if (cat.id === "new") return true;
-  if (cat.kind !== "collection") return false;
+  if (cat.id === "new" || cat.id === "new-ideas") return true;
+  if (/^new[-_]/i.test(cat.id)) return true;
   if (NEWEST_LABEL_UK.test(cat.label.uk)) return true;
   if (NEWEST_LABEL_EN.test(cat.label.en)) return true;
-  if (cat.id === "new-ideas" || /^new[-_]/i.test(cat.id)) return true;
   return false;
 }
 

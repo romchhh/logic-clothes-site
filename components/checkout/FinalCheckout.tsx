@@ -12,6 +12,13 @@ import type { NovaWarehouseKind } from "@/lib/novaPoshtaShared";
 import type { DeliveryMethod, PaymentType, Product } from "@/lib/types";
 import { useNovaPoshta } from "@/hooks/useNovaPoshta";
 import { PREPAY_AMOUNT_UAH } from "@/lib/paymentConstants";
+import {
+  ensureUaPhonePrefix,
+  formatUaPhoneInput,
+  isUaPhonePrefixOnly,
+  isValidUaPhone,
+  toInternationalUaPhone,
+} from "@/lib/phoneUa";
 
 const METHODS: DeliveryMethod[] = [
   "nova_poshta_branch",
@@ -68,6 +75,8 @@ type CompletedOrder = {
   paidOnline?: boolean;
   city: string;
   address: string;
+  country?: string;
+  postalCode?: string;
   comment?: string;
   items: {
     productId?: string;
@@ -134,16 +143,18 @@ export default function FinalCheckout({
   const { items, total, updateQuantity, removeItem, clearBasket } = useBasket();
 
   const [customerName, setCustomerName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState("+380 ");
   const [email, setEmail] = useState("");
   const [otherRecipientOpen, setOtherRecipientOpen] = useState(false);
   const [recipientName, setRecipientName] = useState("");
-  const [recipientPhone, setRecipientPhone] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("+380 ");
   const [deliveryMethod, setDeliveryMethod] =
     useState<DeliveryMethod>("nova_poshta_branch");
   const [paymentType, setPaymentType] = useState<PaymentType>("full");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
+  const [country, setCountry] = useState("");
+  const [postalCode, setPostalCode] = useState("");
   const [comment, setComment] = useState("");
   const [cityListOpen, setCityListOpen] = useState(false);
   const [warehouseListOpen, setWarehouseListOpen] = useState(false);
@@ -201,9 +212,9 @@ export default function FinalCheckout({
   const npEnabled = isNovaMethod(deliveryMethod);
   const warehouseKind = warehouseKindFor(deliveryMethod);
   const needsWarehouse = warehouseKind != null;
+  const isInternational = deliveryMethod === "international";
   const needsFreeAddress =
-    deliveryMethod === "nova_poshta_courier" ||
-    deliveryMethod === "international";
+    deliveryMethod === "nova_poshta_courier" || isInternational;
 
   const {
     filteredCities,
@@ -241,6 +252,8 @@ export default function FinalCheckout({
     }
     setCity("");
     setAddress("");
+    setCountry("");
+    setPostalCode("");
     setCityListOpen(false);
     setWarehouseListOpen(false);
     if (paymentType === "pay_after") setPaymentType("full");
@@ -256,7 +269,7 @@ export default function FinalCheckout({
     if (comment.trim()) parts.push(comment.trim());
     if (otherRecipientOpen) {
       const name = recipientName.trim();
-      const tel = recipientPhone.trim();
+      const tel = toInternationalUaPhone(recipientPhone);
       if (name || tel) {
         parts.push(
           lang === "uk"
@@ -299,9 +312,24 @@ export default function FinalCheckout({
       setFieldError(t.checkout.errors.name);
       return;
     }
-    if (phone.replace(/\D/g, "").length < 10) {
+    if (!isValidUaPhone(phone)) {
       setFieldError(t.checkout.errors.phone);
       return;
+    }
+    if (isInternational) {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+      if (!emailOk) {
+        setFieldError(t.checkout.errors.email);
+        return;
+      }
+      if (country.trim().length < 2) {
+        setFieldError(t.checkout.errors.country);
+        return;
+      }
+      if (postalCode.trim().length < 2) {
+        setFieldError(t.checkout.errors.postalCode);
+        return;
+      }
     }
     if (!city.trim()) {
       setFieldError(t.checkout.errors.city);
@@ -323,12 +351,18 @@ export default function FinalCheckout({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName: customerName.trim(),
-          phone: phone.trim(),
+          phone: toInternationalUaPhone(phone),
           email: email.trim() || undefined,
           deliveryMethod,
           paymentType,
           city: city.trim(),
           address: address.trim(),
+          ...(isInternational
+            ? {
+                country: country.trim(),
+                postalCode: postalCode.trim(),
+              }
+            : {}),
           comment: buildOrderComment(),
           locale: lang,
           items: items.map((item) => ({
@@ -370,13 +404,19 @@ export default function FinalCheckout({
       const completed: CompletedOrder = {
         orderId: data.orderId ?? "LC",
         customerName: customerName.trim(),
-        phone: phone.trim(),
+        phone: toInternationalUaPhone(phone),
         email: email.trim() || undefined,
         deliveryMethod,
         paymentType,
         paidOnline: false,
         city: city.trim(),
         address: address.trim(),
+        ...(isInternational
+          ? {
+              country: country.trim(),
+              postalCode: postalCode.trim(),
+            }
+          : {}),
         comment: buildOrderComment(),
         items: items.map((item) => ({
           productId: item.id,
@@ -472,6 +512,14 @@ export default function FinalCheckout({
                   <dd>
                     {deliveryLabel}
                     <br />
+                    {completedOrder.country
+                      ? `${completedOrder.country}`
+                      : null}
+                    {completedOrder.country ? <br /> : null}
+                    {completedOrder.postalCode
+                      ? `${t.checkout.postalCode}: ${completedOrder.postalCode}`
+                      : null}
+                    {completedOrder.postalCode ? <br /> : null}
                     {completedOrder.city}
                     <br />
                     {completedOrder.address}
@@ -757,9 +805,21 @@ export default function FinalCheckout({
                     name="recipientPhone"
                     autoComplete="tel"
                     inputMode="tel"
-                    placeholder="+380…"
+                    placeholder="+380 66 000 00 00"
                     value={recipientPhone}
-                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    onChange={(e) =>
+                      setRecipientPhone(formatUaPhoneInput(e.target.value))
+                    }
+                    onFocus={() =>
+                      setRecipientPhone((v) => ensureUaPhonePrefix(v))
+                    }
+                    onBlur={() =>
+                      setRecipientPhone((v) =>
+                        isUaPhonePrefixOnly(v)
+                          ? "+380 "
+                          : formatUaPhoneInput(v)
+                      )
+                    }
                   />
                 </label>
               </div>
@@ -772,9 +832,15 @@ export default function FinalCheckout({
                   name="phone"
                   autoComplete="tel"
                   inputMode="tel"
-                  placeholder="+380…"
+                  placeholder="+380 66 000 00 00"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhone(formatUaPhoneInput(e.target.value))}
+                  onFocus={() => setPhone((v) => ensureUaPhonePrefix(v))}
+                  onBlur={() =>
+                    setPhone((v) =>
+                      isUaPhonePrefixOnly(v) ? "+380 " : formatUaPhoneInput(v)
+                    )
+                  }
                   required
                 />
               </label>
@@ -782,7 +848,11 @@ export default function FinalCheckout({
                 <span>
                   {t.checkout.email}{" "}
                   <em className="checkout-optional">
-                    ({t.checkout.emailOptional})
+                    (
+                    {isInternational
+                      ? t.checkout.emailRequired
+                      : t.checkout.emailOptional}
+                    )
                   </em>
                 </span>
                 <input
@@ -791,6 +861,7 @@ export default function FinalCheckout({
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  required={isInternational}
                 />
               </label>
             </div>
@@ -831,7 +902,40 @@ export default function FinalCheckout({
               ))}
             </div>
 
+            {isInternational ? (
+              <p className="checkout-intl-note" role="status">
+                {t.checkout.internationalNote}
+              </p>
+            ) : null}
+
             <div className="checkout-address is-open">
+              {isInternational ? (
+                <div className="checkout-row">
+                  <label className="checkout-field">
+                    <span>{t.checkout.country}</span>
+                    <input
+                      type="text"
+                      name="country"
+                      autoComplete="country-name"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="checkout-field">
+                    <span>{t.checkout.postalCode}</span>
+                    <input
+                      type="text"
+                      name="postalCode"
+                      autoComplete="postal-code"
+                      value={postalCode}
+                      onChange={(e) => setPostalCode(e.target.value)}
+                      required
+                    />
+                  </label>
+                </div>
+              ) : null}
+
               <div className="checkout-autocomplete">
                 <label className="checkout-field">
                   <span>{t.checkout.city}</span>

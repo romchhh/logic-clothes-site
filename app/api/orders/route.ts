@@ -8,6 +8,10 @@ import type {
   PaymentType,
 } from "@/lib/types";
 import {
+  isValidUaPhone,
+  toInternationalUaPhone,
+} from "@/lib/phoneUa";
+import {
   amountToPayFor,
   buildWayForPayPaymentData,
   getWayForPayConfig,
@@ -26,17 +30,13 @@ const DELIVERY_METHODS = new Set<DeliveryMethod>([
   "international",
 ]);
 
-function digitsOnly(value: string): string {
-  return value.replace(/\D/g, "");
-}
-
 function isValidPayload(body: unknown): body is CheckoutPayload {
   if (!body || typeof body !== "object") return false;
   const b = body as Partial<CheckoutPayload>;
   if (typeof b.customerName !== "string" || b.customerName.trim().length < 2) {
     return false;
   }
-  if (typeof b.phone !== "string" || digitsOnly(b.phone).length < 10) {
+  if (typeof b.phone !== "string" || !isValidUaPhone(b.phone)) {
     return false;
   }
   if (
@@ -53,6 +53,16 @@ function isValidPayload(body: unknown): body is CheckoutPayload {
   }
   if (typeof b.city !== "string" || !b.city.trim()) return false;
   if (typeof b.address !== "string" || !b.address.trim()) return false;
+  if (b.deliveryMethod === "international") {
+    const email = typeof b.email === "string" ? b.email.trim() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
+    if (typeof b.country !== "string" || b.country.trim().length < 2) {
+      return false;
+    }
+    if (typeof b.postalCode !== "string" || b.postalCode.trim().length < 2) {
+      return false;
+    }
+  }
   if (!Array.isArray(b.items) || !b.items.length) return false;
   return b.items.every(
     (item) =>
@@ -111,18 +121,37 @@ export async function POST(req: NextRequest) {
     }
 
     const paymentType = body.paymentType as PaymentType;
+    const isInternational = body.deliveryMethod === "international";
+    const country = body.country?.trim() || undefined;
+    const postalCode = body.postalCode?.trim() || undefined;
+    const city = body.city.trim();
+    const address = body.address.trim();
     const payload: CheckoutPayload = {
       customerName: body.customerName.trim(),
-      phone: body.phone.trim(),
+      phone: toInternationalUaPhone(body.phone),
       email: body.email?.trim() || undefined,
       deliveryMethod: body.deliveryMethod,
       paymentType,
-      city: body.city.trim(),
-      address: body.address.trim(),
+      city,
+      address,
+      ...(isInternational
+        ? {
+            country,
+            postalCode,
+          }
+        : {}),
       comment: body.comment?.trim() || undefined,
       locale: typeof body.locale === "string" ? body.locale : "uk",
       items,
     };
+
+    // Fold country / ZIP into city & address columns (no extra DB fields).
+    const storedCity =
+      isInternational && country ? `${city}, ${country}` : city;
+    const storedAddress =
+      isInternational && postalCode
+        ? `${postalCode}, ${address}`
+        : address;
 
     const orderId = `LC-${Date.now().toString(36).toUpperCase()}`;
     const total = payload.items.reduce(
@@ -144,8 +173,8 @@ export async function POST(req: NextRequest) {
         paymentType,
         paymentStatus: "pending",
         amountToPay,
-        city: payload.city,
-        address: payload.address,
+        city: storedCity,
+        address: storedAddress,
         comment: payload.comment,
         locale: payload.locale,
         items: payload.items,

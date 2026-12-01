@@ -165,6 +165,10 @@ export interface CheckoutPayload {
   paymentType: PaymentType;
   city: string;
   address: string;
+  /** Required for international shipping. */
+  country?: string;
+  /** Postal / ZIP code — required for international shipping. */
+  postalCode?: string;
   comment?: string;
   locale: string;
   items: Array<{

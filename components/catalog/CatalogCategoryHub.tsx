@@ -3,13 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import SidebarFilter from "@/components/layout/SidebarFilter";
 import type { Category } from "@/lib/categories";
 import {
   catalogCategoryDisplayLabel,
   catalogNavEntries,
   orderCatalogCategories,
+  orderCollageCategories,
 } from "@/lib/catalogCategoryOrder";
 import { saveCatalogState } from "@/lib/catalogState";
 import { useScrollLock } from "@/hooks/useScrollLock";
@@ -27,11 +28,11 @@ type CollageSlot = {
   z?: number;
 };
 
-/**
- * Phone-reference frame: collage is taller than the viewport width
- * (measured 471×890). Same percentages on mobile and desktop.
- */
-const COLLAGE_FRAME = 189;
+/** Phone-tall collage frame (mobile). */
+const COLLAGE_FRAME_MOBILE = 189;
+
+/** Shorter frame on desktop — fits ~2–3 photos across without huge tiles. */
+const COLLAGE_FRAME_DESKTOP = 102;
 
 /**
  * Hero stays on the right so the category list has a clear left column.
@@ -45,13 +46,25 @@ const COLLAGE_SLOTS: CollageSlot[] = [
   { l: 50.6, t: 79.5, w: 42.6, h: 20, focus: "center 16%", z: 1 },
 ];
 
-/** Later screens: no list, so cards can use the full frame. */
+/** Later screens (mobile): no list, so cards can use the full frame. */
 const COLLAGE_SLOTS_MORE: CollageSlot[] = [
   { l: 6.8, t: 2, w: 42, h: 46, focus: "center 22%", z: 1 },
   { l: 51, t: 2, w: 42.2, h: 46, focus: "center 20%", z: 1 },
   { l: 6.8, t: 50, w: 86.4, h: 18, focus: "center 40%", z: 1 },
   { l: 6.8, t: 70, w: 42, h: 28, focus: "center 26%", z: 1 },
   { l: 51, t: 70, w: 42.2, h: 28, focus: "center 18%", z: 1 },
+];
+
+/**
+ * Desktop mosaic: uneven 3-column chaos (2–3 photos per visual row).
+ */
+const COLLAGE_SLOTS_DESKTOP_MORE: CollageSlot[] = [
+  { l: 1.2, t: 1.5, w: 31.8, h: 54, focus: "center 20%", z: 1 },
+  { l: 34.1, t: 1.5, w: 31.8, h: 40, focus: "center 24%", z: 1 },
+  { l: 67, t: 1.5, w: 31.8, h: 60, focus: "center 18%", z: 1 },
+  { l: 1.2, t: 57.5, w: 31.8, h: 40.5, focus: "center 28%", z: 1 },
+  { l: 34.1, t: 43.5, w: 31.8, h: 54.5, focus: "center 22%", z: 1 },
+  { l: 67, t: 63.5, w: 31.8, h: 34.5, focus: "center 16%", z: 1 },
 ];
 
 function HubCard({
@@ -81,7 +94,11 @@ function HubCard({
           src={cat.image || "/assets/hero.png"}
           alt={catalogCategoryDisplayLabel(cat, lang)}
           fill
-          sizes={variant === "hero" ? "(min-width: 900px) 60vw, 58vw" : "50vw"}
+          sizes={
+            variant === "hero"
+              ? "(min-width: 900px) 28vw, 58vw"
+              : "(min-width: 900px) 28vw, 50vw"
+          }
           quality={85}
           style={{ objectFit: "cover", objectPosition: "center 22%" }}
         />
@@ -95,19 +112,32 @@ function HubCard({
 
 function chunkCollage(
   list: Category[],
-  heroSlots: CollageSlot[]
-): { group: Category[]; slots: CollageSlot[] }[] {
+  heroSlots: CollageSlot[],
+  moreSlots: CollageSlot[]
+): { group: Category[]; slots: CollageSlot[]; frame: number }[] {
   if (!list.length) return [];
-  const out: { group: Category[]; slots: CollageSlot[] }[] = [];
+  const out: { group: Category[]; slots: CollageSlot[]; frame: number }[] =
+    [];
   let i = 0;
   const first = list.slice(0, heroSlots.length);
   if (first.length) {
-    out.push({ group: first, slots: heroSlots });
+    out.push({
+      group: first,
+      slots: heroSlots,
+      frame: COLLAGE_FRAME_MOBILE,
+    });
     i = first.length;
   }
   while (i < list.length) {
-    const slice = list.slice(i, i + COLLAGE_SLOTS_MORE.length);
-    out.push({ group: slice, slots: COLLAGE_SLOTS_MORE });
+    const slice = list.slice(i, i + moreSlots.length);
+    out.push({
+      group: slice,
+      slots: moreSlots,
+      frame:
+        moreSlots === COLLAGE_SLOTS_DESKTOP_MORE
+          ? COLLAGE_FRAME_DESKTOP
+          : COLLAGE_FRAME_MOBILE,
+    });
     i += slice.length;
   }
   return out;
@@ -137,8 +167,17 @@ export default function CatalogCategoryHub({
   const [season, setSeason] = useState<SeasonFilter>("all");
   const [minPrice, setMinPrice] = useState<number | null>(null);
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const [desktopCollage, setDesktopCollage] = useState(false);
 
   useScrollLock(isFilterOpen);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 900px)");
+    const apply = () => setDesktopCollage(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
 
   const items = useMemo(
     () => orderCatalogCategories(categories, lang),
@@ -150,10 +189,10 @@ export default function CatalogCategoryHub({
     [categories, lang]
   );
 
-  /** Collage photos: skip «дивитись усе» so apparel leads the frame. */
+  /** Collage: heads-first lead (hats → dresses → trenches → bags), no collections. */
   const collageItems = useMemo(
-    () => items.filter((c) => c.id !== "all"),
-    [items]
+    () => orderCollageCategories(categories, lang),
+    [categories, lang]
   );
 
   const activeFilters =
@@ -189,7 +228,10 @@ export default function CatalogCategoryHub({
 
   if (!items.length) return null;
 
-  const groups = chunkCollage(collageItems, COLLAGE_SLOTS);
+  const moreSlots = desktopCollage
+    ? COLLAGE_SLOTS_DESKTOP_MORE
+    : COLLAGE_SLOTS_MORE;
+  const groups = chunkCollage(collageItems, COLLAGE_SLOTS, moreSlots);
 
   const navMarkup = (
     <>
@@ -234,7 +276,7 @@ export default function CatalogCategoryHub({
       </div>
 
       <div className="catalog-hub">
-          {groups.map(({ group, slots }, gi) => {
+          {groups.map(({ group, slots, frame }, gi) => {
             if (gi === 0) {
               const [hero, under, beside, ...rest] = group;
               return (
@@ -261,12 +303,13 @@ export default function CatalogCategoryHub({
                           className="catalog-hub-card--beside"
                         />
                       ) : null}
-                      {rest.map((cat) => (
+                      {rest.map((cat, i) => (
                         <HubCard
                           key={cat.id}
                           cat={cat}
                           lang={lang}
                           variant="fit"
+                          className={`catalog-hub-card--rest-${(i % 3) + 1}`}
                         />
                       ))}
                     </div>
@@ -278,7 +321,7 @@ export default function CatalogCategoryHub({
               <div
                 key={gi}
                 className="catalog-hub-canvas"
-                style={{ aspectRatio: `100 / ${COLLAGE_FRAME}` }}
+                style={{ aspectRatio: `100 / ${frame}` }}
                 aria-label={t.catalog.title}
               >
                 {group.map((cat, i) => {
@@ -300,7 +343,11 @@ export default function CatalogCategoryHub({
                         src={cat.image || "/assets/hero.png"}
                         alt={catalogCategoryDisplayLabel(cat, lang)}
                         fill
-                        sizes="100vw"
+                        sizes={
+                          desktopCollage
+                            ? "(min-width: 900px) 33vw, 50vw"
+                            : "100vw"
+                        }
                         quality={85}
                         style={{
                           objectFit: "cover",

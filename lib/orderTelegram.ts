@@ -67,7 +67,15 @@ export async function sendOrderTelegramNotification(
 📧 <b>Email:</b> ${escapeHtml(payload.email || "—")}
 🚚 <b>Доставка:</b> ${DELIVERY_LABELS[payload.deliveryMethod] || payload.deliveryMethod}
 💰 <b>Оплата:</b> ${PAYMENT_LABELS[paymentType] || paymentType}${payLine}
-🏙️ <b>Місто:</b> ${escapeHtml(payload.city)}
+${
+    payload.country
+      ? `🌍 <b>Країна:</b> ${escapeHtml(payload.country)}\n`
+      : ""
+  }${
+    payload.postalCode
+      ? `📮 <b>Індекс:</b> ${escapeHtml(payload.postalCode)}\n`
+      : ""
+  }🏙️ <b>Місто:</b> ${escapeHtml(payload.city)}
 🏤 <b>Адреса:</b> ${escapeHtml(payload.address)}
 📝 <b>Коментар:</b> ${escapeHtml(payload.comment || "—")}
 

@@ -64,6 +64,8 @@ export type Messages = {
     catalog: string;
     inStock: string;
     outOfStock: string;
+    /** Catalog card when no size is in stock */
+    cardOutOfStock: string;
     preorder: string;
     availability: string;
     sewIn14Days: string;
@@ -170,6 +172,10 @@ export type Messages = {
     phone: string;
     email: string;
     emailOptional: string;
+    emailRequired: string;
+    country: string;
+    postalCode: string;
+    internationalNote: string;
     youChose: string;
     paymentStore: string;
     paymentStoreHint: string;
@@ -236,6 +242,9 @@ export type Messages = {
     errors: {
       name: string;
       phone: string;
+      email: string;
+      country: string;
+      postalCode: string;
       city: string;
       address: string;
       payment: string;
@@ -370,6 +379,7 @@ const uk: Messages = {
     catalog: "Каталог",
     inStock: "В наявності",
     outOfStock: "Немає в наявності",
+    cardOutOfStock: "такого нема в наявності. зшиємо за 14 днів",
     preorder: "Під замовлення",
     availability: "Наявність",
     sewIn14Days: "Зшиємо за 14 днів",
@@ -431,7 +441,7 @@ const uk: Messages = {
     customOrderLead:
       "Оберіть палітру. можливі відтінки ми покажемо і узгодимо з вами в листуванні",
     customOrderCta: "обговорити замовлення з живою людиною",
-    customOrderSelected: "Обрані кольори",
+    customOrderSelected: "Обрані палітри",
     discussChoose: "Куди надіслати повідомлення?",
     discussInstagram: "Instagram Direct",
     discussMessenger: "Месенджер (Viber)",
@@ -488,6 +498,11 @@ const uk: Messages = {
     phone: "Телефон",
     email: "Email",
     emailOptional: "не обов’язково",
+    emailRequired: "обов’язково для міжнародної доставки",
+    country: "Країна",
+    postalCode: "Індекс / ZIP",
+    internationalNote:
+      "Вартість доставки буде прорахована індивідуально для вас і ми зв’яжемось з вами щодо оплати доставки.",
     youChose: "ви обрали:",
     paymentStore: "сплачу в магазині",
     paymentStoreHint: "картка/готівка",
@@ -557,6 +572,9 @@ const uk: Messages = {
     errors: {
       name: "Вкажіть ім’я та прізвище",
       phone: "Вкажіть коректний телефон",
+      email: "Вкажіть коректний email",
+      country: "Вкажіть країну",
+      postalCode: "Вкажіть індекс / ZIP",
       city: "Оберіть місто зі списку",
       address: "Оберіть відділення або вкажіть адресу",
       payment: "Оберіть спосіб оплати",
@@ -693,6 +711,7 @@ const en: Messages = {
     catalog: "Catalog",
     inStock: "In stock",
     outOfStock: "Out of stock",
+    cardOutOfStock: "not in stock. sewn in 14 days",
     preorder: "Made to order",
     availability: "Availability",
     sewIn14Days: "Sewn in 14 days",
@@ -754,7 +773,7 @@ const en: Messages = {
     customOrderLead:
       "Pick a palette. We’ll show possible shades and agree them with you in chat.",
     customOrderCta: "discuss your order with a real person",
-    customOrderSelected: "Selected colours",
+    customOrderSelected: "Selected palettes",
     discussChoose: "Where should we receive your message?",
     discussInstagram: "Instagram Direct",
     discussMessenger: "Viber",
@@ -810,6 +829,11 @@ const en: Messages = {
     phone: "Phone",
     email: "Email",
     emailOptional: "optional",
+    emailRequired: "required for international shipping",
+    country: "Country",
+    postalCode: "Postal / ZIP code",
+    internationalNote:
+      "Shipping cost will be calculated individually for you, and we will contact you about delivery payment.",
     youChose: "you chose:",
     paymentStore: "pay in store",
     paymentStoreHint: "card/cash",
@@ -879,6 +903,9 @@ const en: Messages = {
     errors: {
       name: "Enter your full name",
       phone: "Enter a valid phone number",
+      email: "Enter a valid email",
+      country: "Enter your country",
+      postalCode: "Enter a postal / ZIP code",
       city: "Pick a city from the list",
       address: "Pick a warehouse or enter an address",
       payment: "Choose a payment method",
