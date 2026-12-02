@@ -31,7 +31,8 @@ export function normalizeModelName(name: string): string {
 
 function isSpecificModelName(key: string): boolean {
   const words = key.split(" ").filter(Boolean);
-  return words.length >= 2 || key.length >= 12;
+  // Short identical names («шопер», «сумка») still count when shared by peers.
+  return words.length >= 1 && (words.length >= 2 || key.length >= 4);
 }
 
 function toColorVariant(p: Product): ProductColorVariant {
@@ -79,9 +80,13 @@ function enrichColorVariants(products: Product[]): Product[] {
 
     const nameKey = normalizeModelName(p.name || "");
     if (nameKey && isSpecificModelName(nameKey)) {
-      for (const s of byName.get(nameKey) ?? []) {
-        // Name fallback: only published colourways (drafts stay out of the switcher)
-        if (s.id === p.id || isCatalogProduct(s)) merged.set(s.id, s);
+      const peers = byName.get(nameKey) ?? [];
+      // Exact same model title → colourways. Cap avoids linking a huge generic name dump.
+      if (peers.length >= 2 && peers.length <= 12) {
+        for (const s of peers) {
+          // Name fallback: only published colourways (drafts stay out of the switcher)
+          if (s.id === p.id || isCatalogProduct(s)) merged.set(s.id, s);
+        }
       }
     }
 

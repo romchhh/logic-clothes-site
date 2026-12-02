@@ -128,41 +128,42 @@ export default function ProductColorPalette({
     return [...byId.values()];
   }, [product, currentPaletteId]);
 
-  const variantByShade = useMemo(() => {
-    const map = new Map<string, VariantChoice>();
+  const variantChoices = useMemo(() => {
+    const out: VariantChoice[] = [];
     for (const m of family) {
-      const paletteId = memberPaletteId(m);
-      if (!paletteId) continue;
       const linkable = isLinkableVariant(m, product.id);
       if (!linkable && m.id !== product.id) continue;
-      const shade = getPaletteColor(paletteId);
+      const paletteId = memberPaletteId(m);
+      const shade = paletteId ? getPaletteColor(paletteId) : null;
       const label =
-        m.color ||
+        (m.color || "").trim() ||
         (shade
           ? lang === "en"
             ? shade.labelEn
             : shade.label
-          : paletteId);
-      map.set(paletteId, {
+          : "") ||
+        m.name ||
+        m.id;
+      out.push({
         id: m.id,
-        paletteId,
+        paletteId: paletteId || `sku:${m.id}`,
         label,
         hex: m.hex || shade?.hex || "#ccc",
         isCurrent: m.id === product.id,
         linkable,
       });
     }
-    return map;
+    return out;
   }, [family, lang, product.id]);
 
   const stockedGroupIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const [shadeId] of variantByShade) {
-      const g = groupForPaletteId(shadeId);
+    for (const v of variantChoices) {
+      const g = groupForPaletteId(v.paletteId);
       if (g) ids.add(g.id);
     }
     return ids;
-  }, [variantByShade]);
+  }, [variantChoices]);
 
   const currentGroup =
     currentGroupId != null
@@ -191,14 +192,14 @@ export default function ProductColorPalette({
     "#ccc";
   const displayShadeId = currentPaletteId || "custom";
 
-  const siblingLinks = useMemo(() => {
-    const out: VariantChoice[] = [];
-    for (const v of variantByShade.values()) {
-      if (v.isCurrent || !v.linkable || v.id === product.id) continue;
-      out.push(v);
-    }
-    return out;
-  }, [variantByShade, product.id]);
+  // One link per SKU — even if two colourways share the same palette shade.
+  const siblingLinks = useMemo(
+    () =>
+      variantChoices.filter(
+        (v) => !v.isCurrent && v.linkable && v.id !== product.id
+      ),
+    [variantChoices, product.id]
+  );
 
   useEffect(() => {
     if (!onShadeLabelChange) return;
@@ -267,27 +268,34 @@ export default function ProductColorPalette({
       ) : null}
 
       {siblingLinks.length > 0 ? (
-        <div
-          className="pdp-palette-siblings"
-          role="list"
-          aria-label={lang === "uk" ? "Інші кольори моделі" : "Other colourways"}
-        >
-          {siblingLinks.map((v) => (
-            <Link
-              key={v.id}
-              href={`/${lang}/product/${encodeURIComponent(v.id)}`}
-              className="pdp-palette-shade"
-              title={v.label}
-              prefetch
-            >
-              <span
-                className="pdp-palette-shade-swatch"
-                style={dabStyle(v.hex, v.paletteId)}
-                aria-hidden
-              />
-              <span className="pdp-palette-shade-name">{v.label}</span>
-            </Link>
-          ))}
+        <div className="pdp-palette-siblings-wrap">
+          <p className="pdp-color-caption">
+            {lang === "uk" ? "Інші кольори" : "Other colours"}
+          </p>
+          <div
+            className="pdp-palette-siblings"
+            role="list"
+            aria-label={
+              lang === "uk" ? "Інші кольори моделі" : "Other colourways"
+            }
+          >
+            {siblingLinks.map((v) => (
+              <Link
+                key={v.id}
+                href={`/${lang}/product/${encodeURIComponent(v.id)}`}
+                className="pdp-palette-shade"
+                title={v.label}
+                prefetch
+              >
+                <span
+                  className="pdp-palette-shade-swatch"
+                  style={dabStyle(v.hex, v.paletteId)}
+                  aria-hidden
+                />
+                <span className="pdp-palette-shade-name">{v.label}</span>
+              </Link>
+            ))}
+          </div>
         </div>
       ) : null}
 

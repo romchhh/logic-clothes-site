@@ -53,19 +53,39 @@ export default function ColorPalettePicker({ selection, onChange }: Props) {
   }
 
   function togglePick(c: PaletteColor) {
+    // Already selected → make it the product colour, or drop it if it already is.
     if (ids.includes(c.id)) {
+      if (primaryId !== c.id) {
+        emit({ ids, primaryId: c.id, labels });
+        return;
+      }
+      // Sole primary: picking another shade below replaces it (colourway flow).
       if (ids.length <= 1) return;
       const nextIds = ids.filter((id) => id !== c.id);
-      const nextPrimary =
-        primaryId === c.id ? nextIds[0] ?? null : primaryId;
       const nextLabels = { ...labels };
       delete nextLabels[c.id];
-      emit({ ids: nextIds, primaryId: nextPrimary, labels: nextLabels });
+      emit({
+        ids: nextIds,
+        primaryId: nextIds[0] ?? null,
+        labels: nextLabels,
+      });
       return;
     }
+
+    // Colourway / single shade: swap to the new pick (don't leave the old one).
+    if (ids.length <= 1) {
+      emit({
+        ids: [c.id],
+        primaryId: c.id,
+        labels: { [c.id]: labels[c.id]?.trim() || c.label },
+      });
+      return;
+    }
+
+    // Already multi-select: add and make this the catalog / card colour.
     emit({
       ids: [...ids, c.id],
-      primaryId: primaryId ?? c.id,
+      primaryId: c.id,
       labels: { ...labels, [c.id]: labels[c.id]?.trim() || c.label },
     });
   }
@@ -116,12 +136,8 @@ export default function ColorPalettePicker({ selection, onChange }: Props) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] leading-snug text-gray-500 sm:text-[13px] dark:text-gray-400">
-          На сторінці товару —{" "}
-          <strong className="font-semibold text-gray-700 dark:text-gray-200">
-            один квадратик і одна назва
-          </strong>{" "}
-          (блок нижче). Інші відтінки знизу лише для фільтрів — другої
-          такої ж назви там немає.
+          Тикніть інший відтінок — він стане кольором цього товару (після
+          копії так і змінюєте палітру). Нижче — ваша назва на сторінці.
         </p>
         <button
           type="button"
@@ -137,6 +153,7 @@ export default function ColorPalettePicker({ selection, onChange }: Props) {
         lang="uk"
         mode="pick"
         activeIds={ids}
+        primaryId={primaryId}
         onPick={togglePick}
       />
 

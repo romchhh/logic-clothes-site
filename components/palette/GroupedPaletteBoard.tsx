@@ -19,6 +19,8 @@ type Props = {
   activeId?: string | null;
   /** Multi-select: highlight all chosen palette ids */
   activeIds?: string[] | null;
+  /** Stronger highlight for the SKU primary colour */
+  primaryId?: string | null;
   mode: "pick" | "display";
   onPick?: (color: PaletteColor) => void;
   className?: string;
@@ -28,6 +30,7 @@ export default function GroupedPaletteBoard({
   lang = "uk",
   activeId = null,
   activeIds = null,
+  primaryId = null,
   mode,
   onPick,
   className = "",
@@ -36,6 +39,8 @@ export default function GroupedPaletteBoard({
     activeIds && activeIds.length > 0
       ? activeIds.includes(id)
       : activeId === id;
+  const isPrimary = (id: string) =>
+    primaryId != null ? primaryId === id : activeId === id;
   const groups = getPaletteGroups();
   let shapeIndex = 0;
 
@@ -61,8 +66,8 @@ export default function GroupedPaletteBoard({
                 };
 
                 const className = `palette-swatch${active ? " is-active" : ""}${
-                  c.id === "multi" ? " is-multi" : ""
-                }`;
+                  isPrimary(c.id) ? " is-primary" : ""
+                }${c.id === "multi" ? " is-multi" : ""}`;
 
                 if (mode === "pick") {
                   return (

@@ -12,28 +12,48 @@ import { CACHE_KEYS, clearCachedData } from "@/lib/cache";
 import {
   getPaletteColor,
   getPaletteGroups,
+  groupForPaletteId,
+  paintGroupPreviewHex,
   productPaletteSelection,
   resolvePaletteId,
 } from "@/lib/colorPalette";
 import { getProductImageSrc } from "@/lib/getFirstProductImage";
 import type { Product } from "@/lib/types";
 
-type RowState = { paletteId: string; colorLabel: string };
+type RowState = {
+  groupId: string;
+  colorLabel: string;
+};
 
 function rowFromProduct(p: Product): RowState {
   const selection = productPaletteSelection(p);
-  const paletteId =
+  const shadeId =
     selection.primaryId ||
-    resolvePaletteId({ color: p.color, colorHex: p.colorHex }) ||
-    "";
+    resolvePaletteId({ color: p.color, colorHex: p.colorHex });
+  const group = groupForPaletteId(shadeId);
   return {
-    paletteId,
+    groupId: group?.id || "",
     colorLabel: (p.color || "").trim(),
   };
 }
 
 function rowsEqual(a: RowState, b: RowState): boolean {
-  return a.paletteId === b.paletteId && a.colorLabel === b.colorLabel;
+  return a.groupId === b.groupId && a.colorLabel === b.colorLabel;
+}
+
+function previewHex(
+  p: Product,
+  groupId: string,
+  colorLabel: string
+): string {
+  const fromLabel = resolvePaletteId({ color: colorLabel });
+  if (fromLabel) {
+    const shade = getPaletteColor(fromLabel);
+    if (shade) return shade.hex;
+  }
+  const group = getPaletteGroups().find((g) => g.id === groupId);
+  if (group) return paintGroupPreviewHex(group);
+  return p.colorHex || "#ddd";
 }
 
 export default function BulkColorEditor() {
@@ -102,15 +122,10 @@ export default function BulkColorEditor() {
     return ids;
   }, [products, rows, initial]);
 
-  function setRow(id: string, patch: Partial<RowState>) {
+  function patchRow(id: string, patch: Partial<RowState>) {
     setRows((prev) => {
-      const current = prev[id] ?? { paletteId: "", colorLabel: "" };
-      const next = { ...current, ...patch };
-      if (patch.paletteId && patch.colorLabel === undefined) {
-        const shade = getPaletteColor(patch.paletteId);
-        if (shade) next.colorLabel = shade.label;
-      }
-      return { ...prev, [id]: next };
+      const current = prev[id] ?? { groupId: "", colorLabel: "" };
+      return { ...prev, [id]: { ...current, ...patch } };
     });
     setSavedMsg(null);
   }
@@ -121,13 +136,11 @@ export default function BulkColorEditor() {
     setError(null);
     setSavedMsg(null);
     try {
-      const updates = dirtyIds
-        .map((id) => ({
-          id,
-          paletteId: rows[id]?.paletteId || null,
-          colorLabel: rows[id]?.colorLabel || null,
-        }))
-        .filter((u) => u.paletteId);
+      const updates = dirtyIds.map((id) => ({
+        id,
+        groupId: rows[id]?.groupId || null,
+        colorLabel: rows[id]?.colorLabel ?? "",
+      }));
 
       const res = await fetch("/api/admin/products/colors", {
         method: "PUT",
@@ -145,7 +158,9 @@ export default function BulkColorEditor() {
         nextInitial[id] = { ...rows[id] };
       }
       setInitial(nextInitial);
-      setSavedMsg(`Збережено колір для ${data.updated ?? dirtyIds.length} товарів`);
+      setSavedMsg(
+        `Збережено колір для ${data.updated ?? dirtyIds.length} товарів`
+      );
     } catch (e) {
       console.error(e);
       setError("Не вдалося зберегти кольори");
@@ -207,6 +222,11 @@ export default function BulkColorEditor() {
         </select>
       </div>
 
+      <p className="border-b border-gray-100 px-4 py-2 text-[12px] text-gray-500 dark:border-white/[0.05] dark:text-gray-400 sm:px-5">
+        Зліва — палітра (тикаєте на квадратик → з’являється назва). Справа —
+        вписуєте конкретний колір вручну.
+      </p>
+
       {error ? (
         <div className="border-b border-red-100 bg-red-50/80 px-5 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
           {error}
@@ -231,11 +251,12 @@ export default function BulkColorEditor() {
           filtered.map((p) => {
             const r = rows[p.id] ?? rowFromProduct(p);
             const dirty = initial[p.id] && !rowsEqual(r, initial[p.id]);
-            const shade = r.paletteId ? getPaletteColor(r.paletteId) : null;
+            const selectedGroup =
+              groups.find((g) => g.id === r.groupId) ?? null;
             return (
               <div
                 key={p.id}
-                className={`flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5 ${
+                className={`flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:gap-4 lg:px-5 ${
                   dirty ? "bg-amber-50/40 dark:bg-amber-950/10" : ""
                 }`}
               >
@@ -257,42 +278,66 @@ export default function BulkColorEditor() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
+                <div className="flex min-w-0 flex-[1.4] flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {groups.map((group) => {
+                      const on = r.groupId === group.id;
+                      return (
+                        <button
+                          key={group.id}
+                          type="button"
+                          title={group.label}
+                          aria-pressed={on}
+                          aria-label={group.label}
+                          className={`h-8 w-8 shrink-0 rounded border transition ${
+                            on
+                              ? "border-gray-900 ring-2 ring-gray-900 ring-offset-1 dark:border-[#B7E1DF] dark:ring-[#B7E1DF]"
+                              : "border-gray-200 hover:border-gray-400 dark:border-gray-700"
+                          }`}
+                          style={{
+                            background: paintGroupPreviewHex(group),
+                          }}
+                          onClick={() =>
+                            patchRow(p.id, {
+                              groupId: on ? "" : group.id,
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                  <p className="min-h-[1.1rem] text-[12px] text-gray-600 dark:text-gray-300">
+                    {selectedGroup ? (
+                      <>
+                        Палітра:{" "}
+                        <span className="font-medium text-gray-900 dark:text-white">
+                          {selectedGroup.label}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-gray-400">Палітра не обрана</span>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 lg:w-[240px] lg:shrink-0">
                   <span
                     className="h-8 w-8 shrink-0 rounded border border-gray-200 dark:border-gray-700"
                     style={{
-                      background: shade?.hex || p.colorHex || "#ddd",
+                      background: previewHex(p, r.groupId, r.colorLabel),
                     }}
-                    title={r.colorLabel || shade?.label || "—"}
                     aria-hidden
                   />
-                  <select
-                    className="admin-input sm:w-56"
-                    value={r.paletteId}
-                    aria-label={`Колір: ${p.name}`}
-                    onChange={(e) =>
-                      setRow(p.id, { paletteId: e.target.value })
-                    }
-                  >
-                    <option value="">— оберіть колір —</option>
-                    {groups.map((group) => (
-                      <optgroup key={group.id} label={group.label}>
-                        {group.shades.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
                   <input
                     type="text"
-                    className="admin-input sm:w-44"
+                    className="admin-input w-full"
                     value={r.colorLabel}
-                    placeholder="Назва на сайті"
-                    aria-label={`Назва кольору: ${p.name}`}
+                    placeholder="Колір (впишіть)…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label={`Колір: ${p.name}`}
                     onChange={(e) =>
-                      setRow(p.id, { colorLabel: e.target.value })
+                      patchRow(p.id, { colorLabel: e.target.value })
                     }
                   />
                 </div>

@@ -28,6 +28,47 @@ export const MADE_TO_ORDER_SIZE_GRID = [...ADMIN_SIZE_PRESETS] as const;
 /** Canonical order for catalog size filter chips. */
 export const CATALOG_SIZE_ORDER = [...ADMIN_SIZE_PRESETS] as const;
 
+const BRAND_SIZE_SET = new Set<string>(ADMIN_SIZE_PRESETS);
+
+export function isBrandGridSize(size: string): boolean {
+  return BRAND_SIZE_SET.has(normalizeBrandSize(size));
+}
+
+/**
+ * Sizes shown on PDP.
+ * Clothing with brand sizes → full grid (stocked active, rest sew CTA).
+ * Custom sizes (bags / shoppers like «big») → only the saved options.
+ */
+export function displaySizesForProduct(stockSizes: string[]): string[] {
+  const normalized = stockSizes
+    .map((s) => normalizeBrandSize(String(s)))
+    .filter(Boolean);
+  const customOnly = normalized.filter((sz) => !BRAND_SIZE_SET.has(sz));
+  // Any free-form size → hide clothing grid (bags / shoppers / accessories).
+  if (customOnly.length > 0) {
+    return orderBrandSizes(customOnly);
+  }
+  return orderBrandSizes([...MADE_TO_ORDER_SIZE_GRID, ...normalized]);
+}
+
+/** Drop clothing presets when a free-form size is added (bags, accessories). */
+export function preferCustomSizes(
+  current: string[],
+  added: string[]
+): string[] {
+  const nextAdded = added
+    .map((s) => normalizeBrandSize(String(s)))
+    .filter(Boolean);
+  const customAdded = nextAdded.filter((sz) => !BRAND_SIZE_SET.has(sz));
+  if (customAdded.length === 0) {
+    return orderBrandSizes([...current, ...nextAdded]);
+  }
+  const keptCustom = current
+    .map((s) => normalizeBrandSize(String(s)))
+    .filter((sz) => sz && !BRAND_SIZE_SET.has(sz));
+  return orderBrandSizes([...keptCustom, ...nextAdded]);
+}
+
 /** Keep hyphen visible (no soft wrap / letter-spacing crush). */
 export function formatSizeLabel(size: string): string {
   return size.replace(/-/g, "\u2011");

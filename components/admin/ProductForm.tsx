@@ -46,7 +46,9 @@ import {
 import {
   ADMIN_SIZE_PRESETS,
   MADE_TO_ORDER_SIZE_GRID,
+  isBrandGridSize,
   normalizeBrandSize,
+  preferCustomSizes,
   suggestBrandSizes,
 } from "@/lib/productSizes";
 import { slugifyId } from "@/lib/slug";
@@ -474,17 +476,14 @@ export default function ProductForm({ productId }: Props) {
           if (Array.isArray(list)) allProducts = list;
         }
         if (!cancelled && allProducts.length) setCatalog(allProducts);
-        if (p.colorGroup) {
-          setColorVariantIds(
-            allProducts
+        const serverColorSiblingIds = p.colorGroup
+          ? allProducts
               .filter(
                 (x) => x.colorGroup === p.colorGroup && x.id !== productId
               )
               .map((x) => x.id)
-          );
-        } else {
-          setColorVariantIds([]);
-        }
+          : [];
+        setColorVariantIds(serverColorSiblingIds);
         const media: ProductMedia[] =
           p.media?.length
             ? p.media
@@ -564,8 +563,21 @@ export default function ProductForm({ productId }: Props) {
             }
             setPaletteSelection(merged);
           }
+          // Never let an empty local draft wipe server colour-group links
+          // (e.g. after «копія як інший колір» outside this form).
           if (Array.isArray(draft.colorVariantIds)) {
-            setColorVariantIds(draft.colorVariantIds);
+            if (draft.colorVariantIds.length > 0) {
+              setColorVariantIds(
+                Array.from(
+                  new Set([
+                    ...serverColorSiblingIds,
+                    ...draft.colorVariantIds,
+                  ])
+                )
+              );
+            } else if (serverColorSiblingIds.length === 0) {
+              setColorVariantIds([]);
+            }
           }
           if (Array.isArray(draft.lookProductIds)) {
             setLookProductIds(draft.lookProductIds);
@@ -678,12 +690,30 @@ export default function ProductForm({ productId }: Props) {
     key: "sizeOptions" | "lengthOptions" | "materialOptions",
     value: string
   ) =>
-    setForm((prev) => ({
-      ...prev,
-      [key]: prev[key].includes(value)
-        ? prev[key].filter((s) => s !== value)
-        : [...prev[key], value],
-    }));
+    setForm((prev) => {
+      if (key === "sizeOptions") {
+        if (prev.sizeOptions.includes(value)) {
+          return {
+            ...prev,
+            sizeOptions: prev.sizeOptions.filter((s) => s !== value),
+          };
+        }
+        // Free-form size (bag / shopper) drops clothing presets automatically.
+        if (!isBrandGridSize(value)) {
+          return {
+            ...prev,
+            sizeOptions: preferCustomSizes(prev.sizeOptions, [value]),
+          };
+        }
+        return { ...prev, sizeOptions: [...prev.sizeOptions, value] };
+      }
+      return {
+        ...prev,
+        [key]: prev[key].includes(value)
+          ? prev[key].filter((s) => s !== value)
+          : [...prev[key], value],
+      };
+    });
 
   const addCustomParts = (
     key: "sizeOptions" | "lengthOptions" | "materialOptions",
@@ -942,7 +972,7 @@ export default function ProductForm({ productId }: Props) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const copy = (await res.json()) as Product;
       if (asColorway) {
-        await fetch(
+        const linkRes = await fetch(
           `/api/admin/products/${encodeURIComponent(copy.id)}`,
           {
             method: "PATCH",
@@ -951,6 +981,9 @@ export default function ProductForm({ productId }: Props) {
             body: JSON.stringify({ colorVariantIds: [productId] }),
           }
         );
+        if (!linkRes.ok) {
+          throw new Error(`link HTTP ${linkRes.status}`);
+        }
       }
       router.push(
         `/admin/products/${encodeURIComponent(copy.id)}/edit${
@@ -1415,9 +1448,9 @@ export default function ProductForm({ productId }: Props) {
           <AdminChipField
             hideRail
             label="Свій розмір (не зі списку)"
-            hint="Після «Додати» значення з’явиться лише у блоці «На картці товару»."
-            placeholderChip="напр. XL-XXL"
-            bulkPlaceholder="ONESIZE, XS-S, S-M"
+            hint="Свій розмір (big, one size…) сам прибере стандартний ряд одягу з картки."
+            placeholderChip="напр. big"
+            bulkPlaceholder="big, medium"
             suggestions={[]}
             selected={form.sizeOptions}
             typeahead={suggestBrandSizes}
@@ -1428,11 +1461,9 @@ export default function ProductForm({ productId }: Props) {
             onBulkAdd={(values) => {
               setForm((prev) => ({
                 ...prev,
-                sizeOptions: Array.from(
-                  new Set([
-                    ...prev.sizeOptions,
-                    ...values.map(normalizeBrandSize),
-                  ])
+                sizeOptions: preferCustomSizes(
+                  prev.sizeOptions,
+                  values.map(normalizeBrandSize)
                 ),
               }));
             }}

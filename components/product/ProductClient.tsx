@@ -24,10 +24,8 @@ import ProductSizeBoard from "@/components/product/ProductSizeBoard";
 import { normalizeSizeOptions } from "@/lib/catalogProduct";
 import { formatDualPrice } from "@/lib/format";
 import {
-  MADE_TO_ORDER_SIZE_GRID,
-  orderBrandSizes,
-  SIZE_ROW_BASE,
-  SIZE_ROW_MORE,
+  displaySizesForProduct,
+  isBrandGridSize,
 } from "@/lib/productSizes";
 import { formatLengthLabel } from "@/lib/lengthDisplay";
 import ProductSizeChartDisclosure from "@/components/product/ProductSizeChartDisclosure";
@@ -103,13 +101,9 @@ export default function ProductClient({
   const inStockSizeSet = new Set(
     product.inStock && stockSizes.length > 0 ? stockSizes : []
   );
-  // Always show full brand grid — stocked sizes are active, others sew CTA.
-  const displaySizes = orderBrandSizes([
-    ...MADE_TO_ORDER_SIZE_GRID,
-    ...stockSizes,
-  ]);
-  const brandSizeSet = new Set<string>([...SIZE_ROW_BASE, ...SIZE_ROW_MORE]);
-  const extraSizes = displaySizes.filter((sz) => !brandSizeSet.has(sz));
+  // Brand clothing → full grid + sew CTA. Custom sizes (bags etc.) → only saved.
+  const displaySizes = displaySizesForProduct(stockSizes);
+  const extraSizes = displaySizes.filter((sz) => !isBrandGridSize(sz));
   const canAddToCart = Boolean(product.inStock) && inStockSizeSet.size > 0;
   const onSale =
     product.isSale ||
@@ -335,7 +329,14 @@ export default function ProductClient({
               {fabricValue ? (
                 <div>
                   <dt>{t.product.fabricMaterialLabel}</dt>
-                  <dd>{fabricValue}</dd>
+                  <dd>
+                    {fabricValue}
+                    {!product.inStock ? (
+                      <span className="pdp-sew-under-material">
+                        {t.product.sewIn14Days}
+                      </span>
+                    ) : null}
+                  </dd>
                 </div>
               ) : null}
               {insulationValue ? (
@@ -350,7 +351,21 @@ export default function ProductClient({
                   <dd>{liningValue}</dd>
                 </div>
               ) : null}
+              {!fabricValue && !product.inStock ? (
+                <div>
+                  <dt aria-hidden="true">&nbsp;</dt>
+                  <dd>
+                    <span className="pdp-sew-under-material">
+                      {t.product.sewIn14Days}
+                    </span>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
+          ) : !product.inStock ? (
+            <p className="pdp-sew-under-material pdp-sew-under-material--solo">
+              {t.product.sewIn14Days}
+            </p>
           ) : null}
 
           <div
@@ -363,6 +378,7 @@ export default function ProductClient({
               selected={selectedSize}
               pinned={pinnedSewSize}
               extraSizes={extraSizes}
+              visibleSizes={displaySizes}
               onSelect={selectSize}
             />
             <ProductSizeChartDisclosure id="pdp-size-chart">

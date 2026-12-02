@@ -13,7 +13,7 @@ export default function ProductColorsPage() {
     <div>
       <AdminPageHeader
         title="Редагування кольорів"
-        description="Швидко виправте колір для багатьох товарів зі старого сайту — оберіть відтінок з палітри та назву на картці."
+        description="Оберіть палітру квадратиком (з’явиться її назва) і впишіть конкретний колір у поле справа."
         crumbs={[
           { label: "Товари", href: "/admin/products" },
           { label: "Кольори" },

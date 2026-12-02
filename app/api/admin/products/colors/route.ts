@@ -3,6 +3,9 @@ import { requireAdmin } from "@/lib/adminAuth";
 import { getProductById, upsertProduct } from "@/lib/adminStore";
 import {
   getPaletteColor,
+  getPaletteGroups,
+  paintGroupPreviewHex,
+  resolvePaletteId,
   swatchesFromPaletteIds,
 } from "@/lib/colorPalette";
 
@@ -10,7 +13,7 @@ export const runtime = "nodejs";
 
 type UpdateRow = {
   id: string;
-  paletteId?: string | null;
+  groupId?: string | null;
   colorLabel?: string | null;
 };
 
@@ -25,28 +28,49 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "updates_required" }, { status: 400 });
     }
 
+    const groups = getPaletteGroups();
     let updated = 0;
+
     for (const row of updates) {
       const id = String(row.id || "").trim();
       if (!id) continue;
       const current = await getProductById(id);
       if (!current) continue;
 
-      const paletteId = String(row.paletteId || "").trim();
-      const shade = paletteId ? getPaletteColor(paletteId) : null;
-      if (!shade) continue;
+      const groupId = String(row.groupId || "").trim();
+      const group = groups.find((g) => g.id === groupId) ?? null;
+      const typed = String(row.colorLabel ?? "").trim();
+      const label = typed || group?.label || current.color || "";
+      if (!label) continue;
 
-      const customLabel = String(row.colorLabel ?? "").trim();
-      const label = customLabel || shade.label;
+      const resolvedId = resolvePaletteId({ color: typed || label });
+      const resolvedInGroup =
+        resolvedId && group
+          ? group.shades.find((s) => s.id === resolvedId) ?? null
+          : resolvedId
+            ? getPaletteColor(resolvedId)
+            : null;
+
+      const midShade = group
+        ? group.shades[Math.floor(group.shades.length / 2)]
+        : null;
+      const shade = resolvedInGroup || midShade || null;
+      const hex =
+        shade?.hex ||
+        (group ? paintGroupPreviewHex(group) : "") ||
+        current.colorHex ||
+        "";
       const img = current.images?.[0] || "";
-      const labels = { [shade.id]: label };
 
       const next = {
         ...current,
         color: label,
-        colorHex: shade.hex,
-        swatches: swatchesFromPaletteIds([shade.id], img, labels),
+        colorHex: hex,
+        swatches: shade
+          ? swatchesFromPaletteIds([shade.id], img, { [shade.id]: label })
+          : [{ img, label, ...(hex ? { hex } : {}) }],
       };
+
       await upsertProduct(next);
       updated += 1;
     }

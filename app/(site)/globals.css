@@ -2875,6 +2875,20 @@
     text-transform:none;
     color:var(--pdp-ink);
   }
+  .pdp-sew-under-material{
+    display:block;
+    margin-top:6px;
+    font-family:inherit;
+    font-size:13px;
+    line-height:1.35;
+    letter-spacing:.02em;
+    text-transform:lowercase;
+    color:#666;
+  }
+  .pdp-sew-under-material--solo{
+    margin:18px 0 22px;
+    padding-left:16px;
+  }
   .pdp-status-row{
     display:flex;
     flex-wrap:wrap;

@@ -290,7 +290,7 @@ export default function ProductsTable() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const copy = (await res.json()) as Product;
       if (asColorway) {
-        await fetch(
+        const linkRes = await fetch(
           `/api/admin/products/${encodeURIComponent(copy.id)}`,
           {
             method: "PATCH",
@@ -299,6 +299,9 @@ export default function ProductsTable() {
             body: JSON.stringify({ colorVariantIds: [product.id] }),
           }
         );
+        if (!linkRes.ok) {
+          throw new Error(`link HTTP ${linkRes.status}`);
+        }
       }
       window.location.href = `/admin/products/${encodeURIComponent(copy.id)}/edit${
         asColorway ? "#section-color" : ""

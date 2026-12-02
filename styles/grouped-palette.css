@@ -121,6 +121,20 @@ button.palette-swatch:hover:not(:disabled){
     0 2px 8px rgba(0,0,0,.35);
 }
 
+/* Catalog / card colour when several shades are selected */
+.palette-swatch.is-active.is-primary{
+  box-shadow:
+    0 0 0 3px #111,
+    0 0 0 5px #B7E1DF,
+    0 2px 10px rgba(0,0,0,.18);
+}
+.dark .palette-swatch.is-active.is-primary{
+  box-shadow:
+    0 0 0 3px #B7E1DF,
+    0 0 0 5px rgba(183,225,223,.45),
+    0 2px 10px rgba(0,0,0,.4);
+}
+
 .palette-swatch.is-multi{
   background-size:cover !important;
 }

@@ -7,7 +7,11 @@ import {
   paintGroupPreviewHex,
   type PaletteGroup,
 } from "@/lib/colorPalette";
-import { SIZE_ROW_BASE, SIZE_ROW_MORE } from "@/lib/productSizes";
+import {
+  isBrandGridSize,
+  SIZE_ROW_BASE,
+  SIZE_ROW_MORE,
+} from "@/lib/productSizes";
 import ProductSizeBoard from "@/components/product/ProductSizeBoard";
 import ProductSizeChartDisclosure from "@/components/product/ProductSizeChartDisclosure";
 import { formatDualPrice } from "@/lib/format";
@@ -201,12 +205,16 @@ export default function ProductCustomBuilder({
       <ProductSizeBoard
         mode="builder"
         inStock={
-          new Set([
-            ...SIZE_ROW_BASE,
-            ...SIZE_ROW_MORE,
-            ...sizes,
-            ...inStockSizes,
-          ])
+          new Set(
+            sizes.some((sz) => !isBrandGridSize(sz))
+              ? [...sizes, ...inStockSizes]
+              : [
+                  ...SIZE_ROW_BASE,
+                  ...SIZE_ROW_MORE,
+                  ...sizes,
+                  ...inStockSizes,
+                ]
+          )
         }
         selected={size}
         extraSizes={sizes.filter(
@@ -214,6 +222,11 @@ export default function ProductCustomBuilder({
             !(SIZE_ROW_BASE as readonly string[]).includes(sz) &&
             !(SIZE_ROW_MORE as readonly string[]).includes(sz)
         )}
+        visibleSizes={
+          sizes.some((sz) => !isBrandGridSize(sz))
+            ? sizes.filter((sz) => !isBrandGridSize(sz))
+            : sizes
+        }
         onSelect={(sz) => setSize(sz)}
       />
 
