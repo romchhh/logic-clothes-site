@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { promises as fs } from "fs";
+import { createWriteStream, promises as fs } from "fs";
 import path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import sharp from "sharp";
 import { requireAdmin } from "@/lib/adminAuth";
 import { decodeImageToJpegBuffer } from "@/lib/sharpDecodeImage";
@@ -21,6 +23,18 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+/** Soft cap — keep in sync with lib/adminUploadClient.ts */
+const MAX_UPLOAD_BYTES = 95 * 1024 * 1024;
+
+async function writeUploadFile(file: File, dest: string): Promise<void> {
+  // Stream when possible — avoids holding a second full copy in RAM.
+  const webStream = file.stream();
+  const nodeStream = Readable.fromWeb(
+    webStream as unknown as import("stream/web").ReadableStream
+  );
+  await pipeline(nodeStream, createWriteStream(dest));
+}
 
 type CropPayload = {
   x: number; // 0–1 relative to source
@@ -85,18 +99,30 @@ export async function POST(request: NextRequest) {
     }> = [];
 
     for (const file of files) {
+      if (typeof file.size === "number" && file.size > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          {
+            error: "file_too_large",
+            message: `Файл завеликий (${Math.round(file.size / (1024 * 1024))} MB). Максимум ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB — стисніть відео в MP4.`,
+          },
+          { status: 413 }
+        );
+      }
+
       const base = `${Date.now().toString(36)}-${Math.random()
         .toString(36)
         .slice(2, 8)}`;
-      const buf = Buffer.from(await file.arrayBuffer());
+
+      // Sniff only the head for video detection — don't load whole file yet.
+      const head = Buffer.from(await file.slice(0, 32).arrayBuffer());
       const isVideo =
         kindVideo ||
         isVideoUpload(file.name, file.type) ||
-        looksLikeVideoBytes(buf);
+        looksLikeVideoBytes(head);
 
       if (isVideo) {
         const filename = `${base}.${sanitizeVideoExtension(file.name)}`;
-        await fs.writeFile(path.join(dir, filename), buf);
+        await writeUploadFile(file, path.join(dir, filename));
         items.push({
           url: productMediaPublicUrl(filename),
           type: "video",
@@ -111,7 +137,7 @@ export async function POST(request: NextRequest) {
           file.name.toLowerCase().endsWith(".jpg") ||
           file.name.toLowerCase().endsWith(".jpeg");
         const filename = `${base}.${jpeg ? "jpg" : "webp"}`;
-        await fs.writeFile(path.join(dir, filename), buf);
+        await writeUploadFile(file, path.join(dir, filename));
         items.push({
           url: productMediaPublicUrl(filename),
           type: "image",
@@ -121,15 +147,17 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      if (looksLikeVideoBytes(buf)) {
+      if (looksLikeVideoBytes(head)) {
         const filename = `${base}.${sanitizeVideoExtension(file.name)}`;
-        await fs.writeFile(path.join(dir, filename), buf);
+        await writeUploadFile(file, path.join(dir, filename));
         items.push({
           url: productMediaPublicUrl(filename),
           type: "video",
         });
         continue;
       }
+
+      const buf = Buffer.from(await file.arrayBuffer());
 
       // Prefer single-pass sharp (no full-res JPEG intermediate).
       let working: Buffer = buf;
@@ -158,14 +186,14 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      let pipeline = sharp(working, { failOn: "none" }).rotate();
+      let img = sharp(working, { failOn: "none" }).rotate();
 
       if (crop) {
         const left = Math.max(0, Math.round(crop.x * srcW));
         const top = Math.max(0, Math.round(crop.y * srcH));
         const width = Math.min(srcW - left, Math.round(crop.w * srcW));
         const height = Math.min(srcH - top, Math.round(crop.h * srcH));
-        pipeline = pipeline
+        img = img
           .extract({
             left,
             top,
@@ -178,22 +206,18 @@ export async function POST(request: NextRequest) {
       } else if (fitCard) {
         // Prefer contain + pad over aggressive center-cover crop when
         // client did not send an explicit crop rect.
-        pipeline = pipeline.resize(
-          PRODUCT_CARD_EXPORT_W,
-          PRODUCT_CARD_EXPORT_H,
-          {
-            fit: "contain",
-            background: { r: 17, g: 17, b: 17, alpha: 1 },
-            position: "centre",
-          }
-        );
+        img = img.resize(PRODUCT_CARD_EXPORT_W, PRODUCT_CARD_EXPORT_H, {
+          fit: "contain",
+          background: { r: 17, g: 17, b: 17, alpha: 1 },
+          position: "centre",
+        });
       } else if (fitHero) {
-        pipeline = pipeline.resize({
+        img = img.resize({
           width: 2400,
           withoutEnlargement: true,
         });
       } else {
-        pipeline = pipeline.resize({
+        img = img.resize({
           width: 2000,
           withoutEnlargement: true,
         });
@@ -201,7 +225,7 @@ export async function POST(request: NextRequest) {
 
       const filename = `${base}.webp`;
       const outPath = path.join(dir, filename);
-      const info = await pipeline
+      const info = await img
         .webp({ quality: 90, effort: 4, smartSubsample: true })
         .toFile(outPath);
       items.push({

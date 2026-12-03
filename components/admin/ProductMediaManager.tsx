@@ -17,6 +17,11 @@ import {
   isDefaultAdjust,
   type MediaAdjust,
 } from "@/lib/mediaAdjust";
+import {
+  ADMIN_UPLOAD_MAX_BYTES,
+  formatUploadBytes,
+  uploadAdminFormData,
+} from "@/lib/adminUploadClient";
 import { classifyUploadFile } from "@/lib/mediaUploadKind";
 import {
   prepareImageUploadFile,
@@ -33,6 +38,7 @@ type PendingImage = { file: File; replaceUrl: string | null };
 export default function ProductMediaManager({ media, onChange }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editSession, setEditSession] = useState<MediaEditSession | null>(
     null
@@ -93,43 +99,41 @@ export default function ProductMediaManager({ media, onChange }: Props) {
   const uploadOne = useCallback(
     async (
       file: File,
-      opts?: { ready?: boolean; video?: boolean }
+      opts?: { ready?: boolean; video?: boolean; label?: string }
     ): Promise<ProductMedia[]> => {
-    const fd = new FormData();
-    fd.append("images", file);
-    if (opts?.video) {
-      fd.append("kind", "video");
-    } else {
-      fd.append("fit", "catalog");
-    }
-    if (opts?.ready) fd.append("ready", "1");
-    const res = await fetch("/api/admin/upload", {
-      method: "POST",
-      credentials: "include",
-      body: fd,
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as {
-        message?: string;
-        error?: string;
-      };
-      throw new Error(body.message || body.error || `HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as {
-      items?: ProductMedia[];
-      urls?: string[];
-    };
-    return (
-      data.items?.map((i) => ({
-        url: i.url,
-        type: i.type === "video" ? ("video" as const) : ("image" as const),
-        width: i.width,
-        height: i.height,
-      })) ??
-      (data.urls || []).map((url) => ({ url, type: "image" as const }))
-    );
-  },
-  []
+      if (file.size > ADMIN_UPLOAD_MAX_BYTES) {
+        throw new Error(
+          `«${file.name}» завеликий (${formatUploadBytes(file.size)}). Максимум ${formatUploadBytes(ADMIN_UPLOAD_MAX_BYTES)} — стисніть у MP4.`
+        );
+      }
+      const fd = new FormData();
+      fd.append("images", file);
+      if (opts?.video) {
+        fd.append("kind", "video");
+      } else {
+        fd.append("fit", "catalog");
+      }
+      if (opts?.ready) fd.append("ready", "1");
+      setUploadPct(0);
+      const data = await uploadAdminFormData(fd, {
+        onProgress: (pct) => {
+          setUploadPct(pct);
+          if (opts?.label) {
+            setUploadProgress(`${opts.label} · ${pct}%`);
+          }
+        },
+      });
+      return (
+        data.items?.map((i) => ({
+          url: i.url,
+          type: i.type === "video" ? ("video" as const) : ("image" as const),
+          width: i.width,
+          height: i.height,
+        })) ??
+        (data.urls || []).map((url) => ({ url, type: "image" as const }))
+      );
+    },
+    []
   );
 
   const openImageEdit = useCallback(
@@ -259,18 +263,19 @@ export default function ProductMediaManager({ media, onChange }: Props) {
       let videoCount = 0;
       for (let i = 0; i < videos.length; i++) {
         const file = videos[i];
-        setUploadProgress(
+        const label =
           videos.length > 1
-            ? `Завантаження відео ${i + 1} з ${videos.length}…`
-            : "Завантаження відео…"
-        );
-        const items = await uploadOne(file, { video: true });
+            ? `Відео ${i + 1} з ${videos.length} (${formatUploadBytes(file.size)})`
+            : `Завантаження відео (${formatUploadBytes(file.size)})`;
+        setUploadProgress(label);
+        const items = await uploadOne(file, { video: true, label });
         const fresh = items[0];
         if (!fresh) throw new Error("empty");
         originalsRef.current.set(fresh.url, file);
+        // Prefer local file for poster — URL may not be readable yet right after write.
         queueMicrotask(() => {
-          void captureVideoPosterFromUrl(fresh.url)
-            .catch(() => captureVideoPoster(file))
+          void captureVideoPoster(file)
+            .catch(() => captureVideoPosterFromUrl(fresh.url))
             .then((poster) => {
               if (!poster) return;
               setVideoPosters((prev) => ({ ...prev, [fresh.url]: poster }));
@@ -328,7 +333,12 @@ export default function ProductMediaManager({ media, onChange }: Props) {
             ? `Завантаження фото ${i + 1} з ${images.length}…`
             : "Завантаження фото…"
         );
-        const items = await uploadOne(file);
+        const label =
+          images.length > 1
+            ? `Завантаження фото ${i + 1} з ${images.length}`
+            : "Завантаження фото";
+        setUploadProgress(label);
+        const items = await uploadOne(file, { label });
         const fresh = items[0];
         if (!fresh) throw new Error("empty");
         originalsRef.current.set(fresh.url, file);
@@ -361,6 +371,7 @@ export default function ProductMediaManager({ media, onChange }: Props) {
     } finally {
       setUploading(false);
       setUploadProgress(null);
+      setUploadPct(null);
     }
   };
 
@@ -403,7 +414,13 @@ export default function ProductMediaManager({ media, onChange }: Props) {
     );
     setError(null);
     try {
-      const items = await uploadOne(file, { ready: true });
+      const items = await uploadOne(file, {
+        ready: true,
+        label:
+          queueTotal > 1
+            ? `Збереження фото ${queueIndex} з ${queueTotal}`
+            : "Збереження фото",
+      });
       const fresh = items[0];
       if (!fresh) throw new Error("empty");
       const source = replaceUrl
@@ -427,6 +444,7 @@ export default function ProductMediaManager({ media, onChange }: Props) {
         e instanceof Error ? e.message : "Не вдалося зберегти фото"
       );
     } finally {
+      setUploadPct(null);
       setUploading(false);
       setUploadProgress(null);
     }
@@ -445,7 +463,10 @@ export default function ProductMediaManager({ media, onChange }: Props) {
     try {
       let posterUrl: string | undefined;
       if (poster.kind === "file") {
-        const items = await uploadOne(poster.file, { ready: true });
+        const items = await uploadOne(poster.file, {
+          ready: true,
+          label: "Збереження обкладинки",
+        });
         posterUrl = items[0]?.url;
         if (!posterUrl) throw new Error("poster_upload");
       } else if (poster.kind === "keep") {
@@ -490,6 +511,7 @@ export default function ProductMediaManager({ media, onChange }: Props) {
     } finally {
       setUploading(false);
       setUploadProgress(null);
+      setUploadPct(null);
     }
   };
 
@@ -595,10 +617,12 @@ export default function ProductMediaManager({ media, onChange }: Props) {
       <AdminUploadPreloader
         open={uploading && !editSession}
         label={uploadProgress || "Завантаження…"}
+        progress={uploadPct}
       />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="hidden text-[13px] text-gray-500 sm:block">
-          Фото — кадр 3:5. Відео — одразу в галерею.
+          Фото — кадр 3:5. Відео — одразу в галерею (до{" "}
+          {formatUploadBytes(ADMIN_UPLOAD_MAX_BYTES)}, краще MP4).
         </p>
         <button
           type="button"

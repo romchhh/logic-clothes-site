@@ -1094,6 +1094,37 @@
 .dark .admin-upload-preloader-label {
   color: #f3f4f6;
 }
+.admin-upload-progress {
+  position: relative;
+  width: min(220px, 70vw);
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.12);
+  overflow: hidden;
+}
+.dark .admin-upload-progress {
+  background: rgba(183, 225, 223, 0.15);
+}
+.admin-upload-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: #0f766e;
+  transition: width 0.15s ease-out;
+}
+.dark .admin-upload-progress-bar {
+  background: #b7e1df;
+}
+.admin-upload-progress-pct {
+  display: block;
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f766e;
+}
+.dark .admin-upload-progress-pct {
+  color: #b7e1df;
+}
 @keyframes admin-upload-spin {
   to {
     transform: rotate(360deg);
