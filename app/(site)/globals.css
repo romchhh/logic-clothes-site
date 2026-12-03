@@ -2875,10 +2875,13 @@
     text-transform:none;
     color:var(--pdp-ink);
   }
-  /* Empty left cell — sew note sits under values (right column). */
+  /* Empty left cell — sew note sits under values, flush right. */
   .pdp-fabric-sew-row dt{
     visibility:hidden;
     pointer-events:none;
+  }
+  .pdp-fabric-sew-row dd{
+    text-align:right;
   }
   .pdp-sew-under-material{
     display:block;
@@ -2887,12 +2890,14 @@
     font-size:13px;
     line-height:1.35;
     letter-spacing:.02em;
+    text-align:right;
     text-transform:lowercase;
     color:#666;
   }
   .pdp-sew-under-material--solo{
     margin:18px 0 22px;
     padding-left:16px;
+    text-align:right;
   }
   .pdp-status-row{
     display:flex;
