@@ -30,6 +30,9 @@ function fileExists(assetUrl: string): boolean {
   return fs.existsSync(path.join(process.cwd(), "public", assetUrl.slice(1)));
 }
 
+const VIDEO_ASSET_RE =
+  /\.(mp4|m4v|mov|webm|ogv|ogg|avi|mkv|3gp|3g2|wmv|qt)(\?|#|$)/i;
+
 /** Fix legacy DB paths like `/assets/products/slug_1.jpg` when a real file exists. */
 export function resolveProductAssetUrl(
   url: string,
@@ -37,6 +40,9 @@ export function resolveProductAssetUrl(
 ): string {
   if (!url || !url.startsWith("/assets/products/")) return url;
   if (fileExists(url)) return url;
+
+  // Missing videos must NOT fall back to a JPEG — that breaks <video src>.
+  if (VIDEO_ASSET_RE.test(url)) return url;
 
   const idx = indexBySlug();
   const base = path.basename(url).replace(/_1\.(jpe?g|png|webp)$/i, "");

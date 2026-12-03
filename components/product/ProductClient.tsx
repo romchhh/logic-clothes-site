@@ -329,14 +329,7 @@ export default function ProductClient({
               {fabricValue ? (
                 <div>
                   <dt>{t.product.fabricMaterialLabel}</dt>
-                  <dd>
-                    {fabricValue}
-                    {!product.inStock ? (
-                      <span className="pdp-sew-under-material">
-                        {t.product.sewIn14Days}
-                      </span>
-                    ) : null}
-                  </dd>
+                  <dd>{fabricValue}</dd>
                 </div>
               ) : null}
               {insulationValue ? (
@@ -351,9 +344,9 @@ export default function ProductClient({
                   <dd>{liningValue}</dd>
                 </div>
               ) : null}
-              {!fabricValue && !product.inStock ? (
-                <div>
-                  <dt aria-hidden="true">&nbsp;</dt>
+              {!product.inStock ? (
+                <div className="pdp-fabric-sew-row">
+                  <dt aria-hidden="true" />
                   <dd>
                     <span className="pdp-sew-under-material">
                       {t.product.sewIn14Days}

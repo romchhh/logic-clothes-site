@@ -60,7 +60,10 @@ export default function VideoStill({
     <span
       className={className ? `video-still ${className}` : "video-still"}
       style={{
-        position: "relative",
+        // Absolute fill — matches .pdp-immerse-hero-img. Do NOT use relative
+        // here: an absolute <video> inside a relative wrapper collapses height.
+        position: "absolute",
+        inset: 0,
         display: "block",
         width: "100%",
         height: "100%",
@@ -72,8 +75,9 @@ export default function VideoStill({
         ref={videoRef}
         src={base}
         poster={poster || undefined}
-        className={className}
         style={{
+          position: "absolute",
+          inset: 0,
           width: "100%",
           height: "100%",
           background: "#111",
@@ -103,7 +107,6 @@ export default function VideoStill({
         <img
           src={poster || ""}
           alt=""
-          className={className}
           style={{
             position: "absolute",
             inset: 0,
