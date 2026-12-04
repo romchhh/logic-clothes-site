@@ -344,19 +344,11 @@ export default function ProductClient({
                   <dd>{liningValue}</dd>
                 </div>
               ) : null}
-              {!product.inStock ? (
-                <div className="pdp-fabric-sew-row">
-                  <dt aria-hidden="true" />
-                  <dd>
-                    <span className="pdp-sew-under-material">
-                      {t.product.sewIn14Days}
-                    </span>
-                  </dd>
-                </div>
-              ) : null}
             </dl>
-          ) : !product.inStock ? (
-            <p className="pdp-sew-under-material pdp-sew-under-material--solo">
+          ) : null}
+
+          {!product.inStock ? (
+            <p className="pdp-sew-note" role="status">
               {t.product.sewIn14Days}
             </p>
           ) : null}
