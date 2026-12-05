@@ -347,11 +347,14 @@ export default function ProductClient({
             </dl>
           ) : null}
 
-          {!product.inStock ? (
-            <p className="pdp-sew-note" role="status">
-              {t.product.sewIn14Days}
-            </p>
-          ) : null}
+          <p
+            className={`pdp-avail-chip${
+              product.inStock ? " is-stock" : " is-sew"
+            }`}
+            role="status"
+          >
+            {product.inStock ? t.product.inStock : t.product.sewIn14Days}
+          </p>
 
           <div
             className={`pdp-option pdp-option--size${sizeHint ? " is-hint" : ""}`}
