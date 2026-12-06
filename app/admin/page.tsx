@@ -39,6 +39,12 @@ export default function AdminDashboard() {
             >
               Замовлення
             </Link>
+            <Link
+              href="/admin/analytics"
+              className="admin-btn-secondary flex-1 sm:flex-none"
+            >
+              Аналітика
+            </Link>
           </div>
         }
       />

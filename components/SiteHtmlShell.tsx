@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import SidebarBasket from "@/components/layout/SidebarBasket";
@@ -5,6 +6,7 @@ import SidebarMenu from "@/components/layout/SidebarMenu";
 import SidebarSearch from "@/components/layout/SidebarSearch";
 import JsonLd from "@/components/shared/JsonLd";
 import RegisterSW from "@/components/shared/RegisterSW";
+import SiteAnalyticsBeacon from "@/components/shared/SiteAnalyticsBeacon";
 import { siteFont } from "@/lib/fonts/manrope";
 import {
   footerSloganText,
@@ -100,6 +102,9 @@ export default async function SiteHtmlShell({
           </AppProvider>
         </I18nProvider>
         <RegisterSW />
+        <Suspense fallback={null}>
+          <SiteAnalyticsBeacon lang={lang} />
+        </Suspense>
       </body>
     </html>
   );

@@ -105,6 +105,11 @@ const migrations = [
     description: "Actual garment measurements JSON",
     file: "database/migrations/2026-11-02_lc_garment_measures.sql",
   },
+  {
+    id: "2026-12-06_lc_site_analytics",
+    description: "First-party site pageview analytics",
+    file: "database/migrations/2026-12-06_lc_site_analytics.sql",
+  },
 ];
 
 async function main() {

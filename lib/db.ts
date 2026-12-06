@@ -111,6 +111,27 @@ async function ensureSchemaPatches(pool: Pool): Promise<void> {
       ADD COLUMN IF NOT EXISTS adjust_json JSONB,
       ADD COLUMN IF NOT EXISTS poster_url TEXT
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS site_pageviews (
+      id BIGSERIAL PRIMARY KEY,
+      visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      path TEXT NOT NULL,
+      referrer TEXT,
+      referrer_host TEXT,
+      source TEXT NOT NULL DEFAULT 'direct',
+      visitor_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      lang TEXT,
+      device TEXT,
+      utm_source TEXT,
+      utm_medium TEXT,
+      utm_campaign TEXT
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS site_pageviews_visited_at_idx
+      ON site_pageviews (visited_at DESC)
+  `);
 }
 
 export async function ensureDbReady(): Promise<Pool> {
