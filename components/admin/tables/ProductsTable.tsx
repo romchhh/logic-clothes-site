@@ -71,7 +71,20 @@ export default function ProductsTable() {
   const [priceDraft, setPriceDraft] = useState<Record<string, PriceDraftRow>>(
     {}
   );
+  const [flash, setFlash] = useState<string | null>(null);
   const rowMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const msg = sessionStorage.getItem("admin_products_flash");
+      if (msg) {
+        sessionStorage.removeItem("admin_products_flash");
+        setFlash(msg);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const categoryLabels = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c.label.uk])),
@@ -380,6 +393,14 @@ export default function ProductsTable() {
 
   return (
     <div className="admin-panel" data-tour="tour-products-table">
+      {flash ? (
+        <p
+          className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200"
+          role="status"
+        >
+          {flash}
+        </p>
+      ) : null}
       <div className="admin-panel-head" data-tour="tour-products-toolbar">
         <div>
           <h2 className="admin-panel-title">

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/adminAuth";
-import { applyPricePatch } from "@/lib/adminProductPrices";
-import { getProductById, upsertProduct } from "@/lib/adminStore";
+import { patchProductColumns } from "@/lib/adminStore";
+import { bustProductCache } from "@/lib/productCache";
 
 export const runtime = "nodejs";
 
@@ -25,6 +25,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const results: { id: string; ok: boolean; error?: string }[] = [];
+    const touched: string[] = [];
 
     for (const row of updates) {
       const id = String(row.id || "").trim();
@@ -32,18 +33,13 @@ export async function PUT(request: NextRequest) {
         results.push({ id: "", ok: false, error: "missing_id" });
         continue;
       }
-      const current = await getProductById(id);
-      if (!current) {
-        results.push({ id, ok: false, error: "not_found" });
-        continue;
-      }
 
-      const patch: Partial<{
-        priceNum: number;
-        priceEur: number | null;
-        priceUsd: number | null;
-        compareAtPriceNum: number | null;
-      }> = {};
+      const patch: {
+        priceNum?: number;
+        priceEur?: number | null;
+        priceUsd?: number | null;
+        compareAtPriceNum?: number | null;
+      } = {};
 
       if (row.priceNum !== undefined) {
         const n = Number(row.priceNum);
@@ -84,8 +80,25 @@ export async function PUT(request: NextRequest) {
         continue;
       }
 
-      await upsertProduct(applyPricePatch(current, patch));
-      results.push({ id, ok: true });
+      try {
+        const ok = await patchProductColumns(id, patch, { bustCache: false });
+        if (!ok) {
+          results.push({ id, ok: false, error: "not_found" });
+          continue;
+        }
+        touched.push(id);
+        results.push({ id, ok: true });
+      } catch (err) {
+        results.push({
+          id,
+          ok: false,
+          error: err instanceof Error ? err.message : "server_error",
+        });
+      }
+    }
+
+    if (touched.length) {
+      bustProductCache({ productIds: touched });
     }
 
     const failed = results.filter((r) => !r.ok);

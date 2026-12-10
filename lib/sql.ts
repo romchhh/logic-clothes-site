@@ -566,8 +566,96 @@ export async function sqlUpsertProduct(product: Product): Promise<Product> {
     }
   });
 
-  bustProductCache();
+  bustProductCache({ productIds: [product.id] });
   return product;
+}
+
+/** Column-only product updates — no child table rewrite (fast bulk season/price/toggles). */
+export type ProductColumnPatch = {
+  season?: ReturnType<typeof normalizeProductSeason>;
+  priceNum?: number;
+  priceEur?: number | null;
+  priceUsd?: number | null;
+  compareAtPriceNum?: number | null;
+  inStock?: boolean;
+  madeToOrder?: boolean;
+  isVisible?: boolean;
+  category?: string | null;
+  isSale?: boolean;
+};
+
+export async function sqlPatchProductColumns(
+  slug: string,
+  patch: ProductColumnPatch,
+  opts?: { bustCache?: boolean }
+): Promise<boolean> {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  let i = 1;
+
+  const add = (column: string, value: unknown) => {
+    sets.push(`${column} = $${i++}`);
+    values.push(value);
+  };
+
+  if (patch.season !== undefined) {
+    add("season", normalizeProductSeason(patch.season));
+  }
+  if (patch.priceNum !== undefined) {
+    const n = Number(patch.priceNum);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new Error("invalid_price");
+    }
+    add("price_num", n);
+    add("price_label", formatPriceLabel(n));
+  }
+  if (patch.priceEur !== undefined) {
+    add(
+      "price_eur",
+      patch.priceEur != null && patch.priceEur > 0 ? patch.priceEur : null
+    );
+  }
+  if (patch.priceUsd !== undefined) {
+    add(
+      "price_usd",
+      patch.priceUsd != null && patch.priceUsd > 0 ? patch.priceUsd : null
+    );
+  }
+  if (patch.compareAtPriceNum !== undefined) {
+    add(
+      "compare_at_price_num",
+      patch.compareAtPriceNum != null && patch.compareAtPriceNum > 0
+        ? patch.compareAtPriceNum
+        : null
+    );
+  }
+  if (patch.inStock !== undefined) add("in_stock", Boolean(patch.inStock));
+  if (patch.madeToOrder !== undefined) {
+    add("made_to_order", Boolean(patch.madeToOrder));
+  }
+  if (patch.isVisible !== undefined) {
+    add("is_visible", Boolean(patch.isVisible));
+  }
+  if (patch.category !== undefined) {
+    add("category", patch.category?.trim() || null);
+  }
+  if (patch.isSale !== undefined) add("is_sale", Boolean(patch.isSale));
+
+  if (!sets.length) return false;
+
+  sets.push("updated_at = NOW()");
+  values.push(slug);
+
+  const pool = await ensureDbReady();
+  const result = await pool.query(
+    `UPDATE products SET ${sets.join(", ")} WHERE slug = $${i}`,
+    values
+  );
+  const ok = (result.rowCount ?? 0) > 0;
+  if (ok && opts?.bustCache !== false) {
+    bustProductCache({ productIds: [slug] });
+  }
+  return ok;
 }
 
 export async function sqlDeleteProduct(slug: string): Promise<boolean> {

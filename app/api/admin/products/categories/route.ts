@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/adminAuth";
-import { getProductById, upsertProduct } from "@/lib/adminStore";
+import { patchProductColumns } from "@/lib/adminStore";
+import { bustProductCache } from "@/lib/productCache";
 
 export const runtime = "nodejs";
 
@@ -20,24 +21,25 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "updates_required" }, { status: 400 });
     }
 
-    let updated = 0;
+    const touched: string[] = [];
     for (const row of updates) {
       const id = String(row.id || "").trim();
       if (!id) continue;
-      const current = await getProductById(id);
-      if (!current) continue;
+      if (row.category === undefined) continue;
 
-      const cat =
-        row.category != null ? String(row.category).trim() : undefined;
-      const next = {
-        ...current,
-        category: cat || undefined,
-      };
-      await upsertProduct(next);
-      updated += 1;
+      const ok = await patchProductColumns(
+        id,
+        { category: String(row.category).trim() || null },
+        { bustCache: false }
+      );
+      if (ok) touched.push(id);
     }
 
-    return NextResponse.json({ ok: true, updated });
+    if (touched.length) {
+      bustProductCache({ productIds: touched });
+    }
+
+    return NextResponse.json({ ok: true, updated: touched.length });
   } catch (error) {
     console.error("[PUT /api/admin/products/categories]", error);
     return NextResponse.json({ error: "server_error" }, { status: 500 });

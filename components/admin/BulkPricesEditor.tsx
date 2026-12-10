@@ -122,12 +122,17 @@ export default function BulkPricesEditor() {
   }
 
   async function saveAll() {
-    if (!dirtyIds.length) return;
+    if (!dirtyIds.length) {
+      setSavedMsg(null);
+      setError("Немає змін для збереження");
+      return;
+    }
+    const idsSnapshot = [...dirtyIds];
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      const updates = dirtyIds.map((id) => {
+      const updates = idsSnapshot.map((id) => {
         const r = rows[id];
         const priceNum = parsePriceInput(r.priceUah);
         if (priceNum == null) throw new Error(`invalid_${id}`);
@@ -160,11 +165,25 @@ export default function BulkPricesEditor() {
 
       clearCachedData(CACHE_KEYS.PRODUCTS);
       const nextInitial = { ...initial };
-      for (const id of dirtyIds) {
+      for (const id of idsSnapshot) {
         nextInitial[id] = { ...rows[id] };
       }
       setInitial(nextInitial);
-      setSavedMsg(`Збережено ${data.updated ?? dirtyIds.length} товарів`);
+      setProducts((list) =>
+        list.map((p) => {
+          if (!idsSnapshot.includes(p.id)) return p;
+          const u = updates.find((row) => row.id === p.id);
+          if (!u) return p;
+          return {
+            ...p,
+            priceNum: u.priceNum,
+            priceEur: u.priceEur,
+            priceUsd: u.priceUsd,
+            compareAtPriceNum: u.compareAtPriceNum,
+          };
+        })
+      );
+      setSavedMsg(`Збережено ${data.updated ?? idsSnapshot.length} товарів`);
     } catch (e) {
       console.error(e);
       setError("Не вдалося зберегти ціни — перевірте значення");

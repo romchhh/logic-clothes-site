@@ -97,12 +97,17 @@ export default function BulkSeasonEditor() {
   }
 
   async function saveAll() {
-    if (!dirtyIds.length) return;
+    if (!dirtyIds.length) {
+      setSavedMsg(null);
+      setError("Немає змін для збереження — спочатку оберіть сезон у рядках");
+      return;
+    }
+    const idsSnapshot = [...dirtyIds];
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      const updates = dirtyIds.map((id) => ({
+      const updates = idsSnapshot.map((id) => ({
         id,
         season: rows[id].season,
       }));
@@ -120,10 +125,17 @@ export default function BulkSeasonEditor() {
       clearCachedData(CACHE_KEYS.PRODUCTS);
       setInitial((prev) => {
         const next = { ...prev };
-        for (const id of dirtyIds) next[id] = { ...rows[id] };
+        for (const id of idsSnapshot) next[id] = { ...rows[id] };
         return next;
       });
-      setSavedMsg(`Збережено: ${data.updated ?? dirtyIds.length}`);
+      setProducts((list) =>
+        list.map((p) =>
+          idsSnapshot.includes(p.id)
+            ? { ...p, season: rows[p.id]?.season ?? null }
+            : p
+        )
+      );
+      setSavedMsg(`Збережено: ${data.updated ?? idsSnapshot.length}`);
     } catch (e) {
       console.error(e);
       setError("Не вдалося зберегти сезонність");

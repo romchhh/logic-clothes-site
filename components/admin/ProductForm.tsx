@@ -31,6 +31,7 @@ import {
   readAdminFormDraft,
   writeAdminFormDraft,
 } from "@/lib/adminFormDraft";
+import { parsePriceInput } from "@/lib/adminProductPrices";
 import type { Category } from "@/lib/categories";
 import { CACHE_KEYS, clearCachedData } from "@/lib/cache";
 import { UAH_PER_EUR } from "@/lib/format";
@@ -647,8 +648,8 @@ export default function ProductForm({ productId }: Props) {
   // Auto EUR from UAH unless manually overridden
   useEffect(() => {
     if (eurManual) return;
-    const uah = Number(form.priceUah);
-    if (!Number.isFinite(uah) || uah <= 0) return;
+    const uah = parsePriceInput(form.priceUah);
+    if (uah == null || uah <= 0) return;
     setForm((prev) => ({
       ...prev,
       priceEur: String(Math.max(1, Math.round(uah / UAH_PER_EUR))),
@@ -741,7 +742,7 @@ export default function ProductForm({ productId }: Props) {
       return;
     }
 
-    const priceNum = Number(form.priceUah || "0");
+    const priceNum = parsePriceInput(form.priceUah) ?? NaN;
     if (!Number.isFinite(priceNum) || priceNum < 0) {
       setError("Вкажіть коректну ціну в грн");
       return;
@@ -771,11 +772,37 @@ export default function ProductForm({ productId }: Props) {
       }
     }
 
-    const priceEur = Number(form.priceEur);
-    const priceUsd = form.priceUsd.trim() ? Number(form.priceUsd) : null;
-    const compareAt = form.compareAtUah.trim()
-      ? Number(form.compareAtUah)
+    const primaryColor = paletteSelection.primaryId
+      ? getPaletteColor(paletteSelection.primaryId)
       : null;
+    if (!asDraft && !primaryColor) {
+      setError("Оберіть коректний колір з палітри");
+      return;
+    }
+
+    const priceEurRaw = form.priceEur.trim();
+    const priceEur =
+      priceEurRaw === "" ? null : parsePriceInput(priceEurRaw);
+    if (priceEurRaw && priceEur == null) {
+      setError("Некоректна ціна в €");
+      return;
+    }
+    const priceUsdRaw = form.priceUsd.trim();
+    const priceUsd =
+      priceUsdRaw === "" ? null : parsePriceInput(priceUsdRaw);
+    if (priceUsdRaw && priceUsd == null) {
+      setError("Некоректна ціна в $");
+      return;
+    }
+    const compareRaw = form.compareAtUah.trim();
+    const compareAt =
+      compareRaw === "" ? null : parsePriceInput(compareRaw);
+    if (compareRaw && compareAt == null) {
+      setError("Некоректна стара ціна");
+      return;
+    }
+
+    setSaving(true);
 
     // Auto-fill EN if empty
     let nameEn = form.nameEn.trim();
@@ -799,14 +826,6 @@ export default function ProductForm({ productId }: Props) {
       rememberCompositions([form.material.trim()]);
     }
 
-    const primaryColor = paletteSelection.primaryId
-      ? getPaletteColor(paletteSelection.primaryId)
-      : null;
-    if (!asDraft && !primaryColor) {
-      setError("Оберіть коректний колір з палітри");
-      return;
-    }
-
     const descriptionUk = form.descriptionUk.trim();
     const images = form.media
       .filter((m) => m.type === "image")
@@ -815,15 +834,10 @@ export default function ProductForm({ productId }: Props) {
       name: form.nameUk.trim(),
       nameEn,
       priceNum,
-      priceEur: Number.isFinite(priceEur) && priceEur > 0 ? priceEur : null,
-      priceUsd:
-        priceUsd != null && Number.isFinite(priceUsd) && priceUsd > 0
-          ? priceUsd
-          : null,
+      priceEur: priceEur != null && priceEur > 0 ? priceEur : null,
+      priceUsd: priceUsd != null && priceUsd > 0 ? priceUsd : null,
       compareAtPriceNum:
-        compareAt != null && Number.isFinite(compareAt) && compareAt > 0
-          ? compareAt
-          : null,
+        compareAt != null && compareAt > 0 ? compareAt : null,
       category: form.category,
       color: (() => {
         const pid = paletteSelection.primaryId;
@@ -877,7 +891,6 @@ export default function ProductForm({ productId }: Props) {
       ),
     };
 
-    setSaving(true);
     try {
       const res = await fetch(
         isEdit
@@ -913,6 +926,14 @@ export default function ProductForm({ productId }: Props) {
       });
       reloadSuggestLists();
       clearCachedData(CACHE_KEYS.PRODUCTS);
+      try {
+        sessionStorage.setItem(
+          "admin_products_flash",
+          asDraft ? "Чернетку збережено" : "Товар збережено"
+        );
+      } catch {
+        /* ignore */
+      }
       router.push(getAdminProductsListHref());
       router.refresh();
     } catch (err) {
@@ -922,7 +943,6 @@ export default function ProductForm({ productId }: Props) {
           ? err.message
           : "Не вдалося зберегти товар"
       );
-    } finally {
       setSaving(false);
     }
   }

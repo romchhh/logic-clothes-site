@@ -13,8 +13,10 @@ export {
   sqlGetAllProducts as readProducts,
   sqlGetOrder as getOrderById,
   sqlGetProduct as getProductById,
+  sqlPatchProductColumns as patchProductColumns,
   sqlReorderProducts as reorderProducts,
   sqlSyncColorVariants as syncColorVariants,
   sqlUpdateOrder as updateOrder,
   sqlUpsertProduct as upsertProduct,
 } from "@/lib/sql";
+export type { ProductColumnPatch } from "@/lib/sql";

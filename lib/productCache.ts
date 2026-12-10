@@ -20,7 +20,7 @@ export function getProductsEpoch(): number {
  * Also bumps a process-local epoch so the next getProducts() cannot reuse
  * a stale unstable_cache entry even if tag revalidation is delayed.
  */
-export function bustProductCache(): void {
+export function bustProductCache(opts?: { productIds?: string[] }): void {
   bumpProductsEpoch();
 
   try {
@@ -38,7 +38,13 @@ export function bustProductCache(): void {
     "/uk/catalog",
     "/en/catalog",
     "/api/products",
-  ] as const;
+  ];
+
+  for (const id of opts?.productIds ?? []) {
+    const slug = String(id || "").trim();
+    if (!slug) continue;
+    paths.push(`/uk/product/${slug}`, `/en/product/${slug}`);
+  }
 
   for (const path of paths) {
     try {
