@@ -177,24 +177,24 @@ export default function AnalyticsDashboard() {
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
-          label="Сьогодні"
-          value={data?.todayPageviews}
-          hint={`${data?.todayVisitors ?? "—"} відвідувачів`}
+          label="Сьогодні · відвідувачі"
+          value={data?.todayVisitors}
+          hint={`перегляди сторінок: ${(data?.todayPageviews ?? 0).toLocaleString("uk-UA")}`}
           loading={loading}
         />
         <Metric
-          label="Відвідування"
-          value={data?.pageviews}
-          hint="перегляди сторінок"
-          loading={loading}
-          delta={data?.pageviewsDeltaPct}
-        />
-        <Metric
-          label="Аудиторія"
+          label="Відвідувачі"
           value={data?.visitors}
-          hint="унікальні відвідувачі"
+          hint="унікальні за період"
           loading={loading}
           delta={data?.visitorsDeltaPct}
+        />
+        <Metric
+          label="Перегляди"
+          value={data?.pageviews}
+          hint="відкриття сторінок"
+          loading={loading}
+          delta={data?.pageviewsDeltaPct}
         />
         <Metric
           label="Сесії"
@@ -207,10 +207,10 @@ export default function AnalyticsDashboard() {
       <section className="admin-panel space-y-4 p-4 sm:p-5">
         <div>
           <h2 className="text-[15px] font-semibold text-gray-900 dark:text-white">
-            Відвідування по днях
+            По днях
           </h2>
           <p className="mt-1 text-[13px] text-gray-500 dark:text-gray-400">
-            Стовпчик — перегляди, справа число відвідувачів за день.
+            Стовпчик — перегляди · справа перегляди / унікальні відвідувачі.
           </p>
         </div>
         {loading && !data ? (

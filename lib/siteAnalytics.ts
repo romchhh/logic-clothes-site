@@ -64,8 +64,9 @@ function rangeDays(range: AnalyticsRange): number {
   return 7;
 }
 
+/** null when no baseline — avoid fake "+100%" vs empty previous period. */
 function deltaPct(current: number, previous: number): number | null {
-  if (previous <= 0) return current > 0 ? 100 : null;
+  if (previous <= 0) return null;
   return Math.round(((current - previous) / previous) * 1000) / 10;
 }
 
@@ -78,6 +79,13 @@ function kyivDayString(d = new Date()): string {
   }).format(d);
 }
 
+/** Calendar-day arithmetic on YYYY-MM-DD (timezone-agnostic). */
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d! + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
 function fillDays(
   days: number,
   rows: Array<{ day: string; pageviews: number; visitors: number }>
@@ -85,10 +93,8 @@ function fillDays(
   const map = new Map(rows.map((r) => [r.day, r]));
   const out: Array<{ day: string; pageviews: number; visitors: number }> = [];
   const today = kyivDayString();
-  const [y, m, d] = today.split("-").map(Number);
   for (let i = days - 1; i >= 0; i--) {
-    const dt = new Date(Date.UTC(y!, m! - 1, d! - i));
-    const key = dt.toISOString().slice(0, 10);
+    const key = shiftYmd(today, -i);
     out.push(map.get(key) || { day: key, pageviews: 0, visitors: 0 });
   }
   return out;
@@ -152,6 +158,13 @@ export function classifyTrafficSource(input: {
     return "social";
   }
   return "other";
+}
+
+export function isAnalyticsBotUserAgent(ua: string | null | undefined): boolean {
+  if (!ua) return false;
+  return /bot|crawler|spider|crawling|curl|wget|python-requests|scrapy|headless|phantom|selenium|httpclient|preview|facebookexternalhit|slackbot|twitterbot|linkedinbot|whatsapp|telegram|discord|embedly|quora|pingdom|uptimerobot|statuscake|monitoring|lighthouse|pagespeed|gtmetrix|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|anthropic|bingpreview/i.test(
+    ua
+  );
 }
 
 export async function ensureAnalyticsTable(): Promise<void> {
@@ -223,7 +236,12 @@ export async function recordPageview(input: {
   );
 }
 
-async function windowTotals(from: Date, to: Date) {
+/**
+ * Kyiv calendar window:
+ * offsetDays=0 → last `days` days including today
+ * offsetDays=days → the previous equal-length calendar block
+ */
+async function windowTotals(days: number, offsetDays: number) {
   const [row] = await query<{
     pageviews: string;
     visitors: string;
@@ -234,8 +252,11 @@ async function windowTotals(from: Date, to: Date) {
        COUNT(DISTINCT visitor_id)::text AS visitors,
        COUNT(DISTINCT session_id)::text AS sessions
      FROM site_pageviews
-     WHERE visited_at >= $1 AND visited_at < $2`,
-    [from, to]
+     WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+           (NOW() AT TIME ZONE 'Europe/Kyiv')::date - ($1::int + $2::int)
+       AND (visited_at AT TIME ZONE 'Europe/Kyiv')::date <=
+           (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $2::int`,
+    [days, offsetDays]
   );
   return {
     pageviews: Number(row?.pageviews || 0),
@@ -255,13 +276,10 @@ export async function getAnalyticsSummary(
   }
 
   const days = rangeDays(range);
-  const now = new Date();
-  const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  const prevSince = new Date(since.getTime() - days * 24 * 60 * 60 * 1000);
 
   try {
-    const current = await windowTotals(since, now);
-    const previous = await windowTotals(prevSince, since);
+    const current = await windowTotals(days, 0);
+    const previous = await windowTotals(days, days);
 
     const [todayRow] = await query<{
       pageviews: string;
@@ -285,26 +303,42 @@ export async function getAnalyticsSummary(
          COUNT(*)::text AS pageviews,
          COUNT(DISTINCT visitor_id)::text AS visitors
        FROM site_pageviews
-       WHERE visited_at >= $1
+       WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+             (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $1::int
        GROUP BY 1
        ORDER BY 1 ASC`,
-      [since]
+      [days]
     );
 
+    // First-touch attribution in the period → visitor shares sum ≈ 100%.
     const devicesRaw = await query<{
       device: string;
       visitors: string;
       pageviews: string;
     }>(
-      `SELECT
-         COALESCE(NULLIF(device, ''), 'unknown') AS device,
-         COUNT(DISTINCT visitor_id)::text AS visitors,
-         COUNT(*)::text AS pageviews
-       FROM site_pageviews
-       WHERE visited_at >= $1
-       GROUP BY 1
-       ORDER BY COUNT(DISTINCT visitor_id) DESC`,
-      [since]
+      `WITH period AS (
+         SELECT *
+         FROM site_pageviews
+         WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+               (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $1::int
+       ),
+       first_touch AS (
+         SELECT DISTINCT ON (visitor_id)
+           visitor_id,
+           COALESCE(NULLIF(device, ''), 'unknown') AS device
+         FROM period
+         ORDER BY visitor_id, visited_at ASC
+       )
+       SELECT
+         f.device,
+         COUNT(*)::text AS visitors,
+         (
+           SELECT COUNT(*)::text FROM period p WHERE COALESCE(NULLIF(p.device, ''), 'unknown') = f.device
+         ) AS pageviews
+       FROM first_touch f
+       GROUP BY f.device
+       ORDER BY COUNT(*) DESC`,
+      [days]
     );
 
     const sourcesRaw = await query<{
@@ -312,16 +346,31 @@ export async function getAnalyticsSummary(
       visitors: string;
       pageviews: string;
     }>(
-      `SELECT
-         COALESCE(NULLIF(source, ''), 'direct') AS source,
-         COUNT(DISTINCT visitor_id)::text AS visitors,
-         COUNT(*)::text AS pageviews
-       FROM site_pageviews
-       WHERE visited_at >= $1
-       GROUP BY 1
-       ORDER BY COUNT(DISTINCT visitor_id) DESC
+      `WITH period AS (
+         SELECT *
+         FROM site_pageviews
+         WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+               (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $1::int
+       ),
+       first_touch AS (
+         SELECT DISTINCT ON (visitor_id)
+           visitor_id,
+           COALESCE(NULLIF(source, ''), 'direct') AS source
+         FROM period
+         ORDER BY visitor_id, visited_at ASC
+       )
+       SELECT
+         f.source,
+         COUNT(*)::text AS visitors,
+         (
+           SELECT COUNT(*)::text FROM period p
+           WHERE COALESCE(NULLIF(p.source, ''), 'direct') = f.source
+         ) AS pageviews
+       FROM first_touch f
+       GROUP BY f.source
+       ORDER BY COUNT(*) DESC
        LIMIT 20`,
-      [since]
+      [days]
     );
 
     const langs = await query<{
@@ -329,15 +378,30 @@ export async function getAnalyticsSummary(
       visitors: string;
       pageviews: string;
     }>(
-      `SELECT
-         COALESCE(NULLIF(lang, ''), '—') AS lang,
-         COUNT(DISTINCT visitor_id)::text AS visitors,
-         COUNT(*)::text AS pageviews
-       FROM site_pageviews
-       WHERE visited_at >= $1
-       GROUP BY 1
-       ORDER BY COUNT(DISTINCT visitor_id) DESC`,
-      [since]
+      `WITH period AS (
+         SELECT *
+         FROM site_pageviews
+         WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+               (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $1::int
+       ),
+       first_touch AS (
+         SELECT DISTINCT ON (visitor_id)
+           visitor_id,
+           COALESCE(NULLIF(lang, ''), '—') AS lang
+         FROM period
+         ORDER BY visitor_id, visited_at ASC
+       )
+       SELECT
+         f.lang,
+         COUNT(*)::text AS visitors,
+         (
+           SELECT COUNT(*)::text FROM period p
+           WHERE COALESCE(NULLIF(p.lang, ''), '—') = f.lang
+         ) AS pageviews
+       FROM first_touch f
+       GROUP BY f.lang
+       ORDER BY COUNT(*) DESC`,
+      [days]
     );
 
     const topPaths = await query<{
@@ -350,11 +414,12 @@ export async function getAnalyticsSummary(
          COUNT(*)::text AS pageviews,
          COUNT(DISTINCT visitor_id)::text AS visitors
        FROM site_pageviews
-       WHERE visited_at >= $1
+       WHERE (visited_at AT TIME ZONE 'Europe/Kyiv')::date >
+             (NOW() AT TIME ZONE 'Europe/Kyiv')::date - $1::int
        GROUP BY 1
        ORDER BY COUNT(*) DESC
        LIMIT 15`,
-      [since]
+      [days]
     );
 
     const recent = await query<{

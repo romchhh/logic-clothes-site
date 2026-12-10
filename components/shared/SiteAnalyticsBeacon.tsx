@@ -18,15 +18,50 @@ function uuid(): string {
   return `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(
+    new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`)
+  );
+  return match ? decodeURIComponent(match[1] || "") : null;
+}
+
+function writeCookie(name: string, value: string, maxAgeSec: number) {
+  if (typeof document === "undefined") return;
+  const secure =
+    typeof location !== "undefined" && location.protocol === "https:"
+      ? "; Secure"
+      : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSec}; SameSite=Lax${secure}`;
+}
+
+/** Prefer cookie (survives storage partitions better), then localStorage. */
 function getVisitorId(): string {
   try {
-    const existing = localStorage.getItem(VISITOR_KEY);
-    if (existing) return existing;
+    const fromCookie = readCookie(VISITOR_KEY)?.trim();
+    if (fromCookie) {
+      try {
+        localStorage.setItem(VISITOR_KEY, fromCookie);
+      } catch {
+        /* ignore */
+      }
+      return fromCookie;
+    }
+    const fromStore = localStorage.getItem(VISITOR_KEY)?.trim();
+    if (fromStore) {
+      writeCookie(VISITOR_KEY, fromStore, 60 * 60 * 24 * 365);
+      return fromStore;
+    }
     const id = uuid();
     localStorage.setItem(VISITOR_KEY, id);
+    writeCookie(VISITOR_KEY, id, 60 * 60 * 24 * 365);
     return id;
   } catch {
-    return uuid();
+    const fromCookie = readCookie(VISITOR_KEY)?.trim();
+    if (fromCookie) return fromCookie;
+    const id = uuid();
+    writeCookie(VISITOR_KEY, id, 60 * 60 * 24 * 365);
+    return id;
   }
 }
 
@@ -116,19 +151,20 @@ function readLanding(): {
 export default function SiteAnalyticsBeacon({ lang }: { lang: Locale }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const lastKey = useRef("");
+  const lastPath = useRef("");
 
   useEffect(() => {
     if (!pathname || pathname.startsWith("/admin")) return;
-
-    const qs = searchParams?.toString() || "";
-    const key = `${pathname}?${qs}`;
-    if (lastKey.current === key) return;
-    lastKey.current = key;
+    // Count route changes, not every filter/query tweak.
+    if (lastPath.current === pathname) {
+      captureLanding(searchParams);
+      return;
+    }
+    lastPath.current = pathname;
 
     // Survive React Strict Mode remount (ref resets, storage does not).
     try {
-      const stampKey = `lc_pv:${key}`;
+      const stampKey = `lc_pv:${pathname}`;
       const prev = Number(sessionStorage.getItem(stampKey) || 0);
       if (Date.now() - prev < 2500) return;
       sessionStorage.setItem(stampKey, String(Date.now()));
@@ -136,14 +172,19 @@ export default function SiteAnalyticsBeacon({ lang }: { lang: Locale }) {
       /* ignore */
     }
 
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+
     const sessionId = touchSession();
     captureLanding(searchParams);
     const landing = readLanding();
+    const visitorId = getVisitorId();
 
     const payload = {
       path: pathname,
       referrer: landing.referrer,
-      visitorId: getVisitorId(),
+      visitorId,
       sessionId,
       lang,
       device: detectDevice(),
@@ -161,6 +202,7 @@ export default function SiteAnalyticsBeacon({ lang }: { lang: Locale }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       keepalive: true,
+      credentials: "same-origin",
       signal: ctrl.signal,
     })
       .catch(() => undefined)

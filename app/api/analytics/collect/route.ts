@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAdminAuthenticated } from "@/lib/adminAuth";
 import {
   classifyTrafficSource,
+  isAnalyticsBotUserAgent,
   recordPageview,
 } from "@/lib/siteAnalytics";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const VISITOR_COOKIE = "lc_vid";
 const recent = new Map<string, number>();
 
 function tooFrequent(key: string): boolean {
@@ -22,8 +25,37 @@ function tooFrequent(key: string): boolean {
   return false;
 }
 
+function jsonOk(
+  body: Record<string, unknown>,
+  visitorId?: string
+): NextResponse {
+  const res = NextResponse.json(body);
+  if (visitorId) {
+    res.cookies.set({
+      name: VISITOR_COOKIE,
+      value: visitorId.slice(0, 64),
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
+  return res;
+}
+
 export async function POST(request: NextRequest) {
   try {
+    // Own admin browsing should not inflate audience numbers.
+    if (isAdminAuthenticated(request)) {
+      return NextResponse.json({ ok: true, skipped: "admin" });
+    }
+
+    const ua = request.headers.get("user-agent");
+    if (isAnalyticsBotUserAgent(ua)) {
+      return NextResponse.json({ ok: true, skipped: "bot" });
+    }
+
     let body: Record<string, unknown> = {};
     const raw = await request.text();
     if (raw) {
@@ -34,8 +66,10 @@ export async function POST(request: NextRequest) {
       }
     }
     const path = String(body.path || "").trim();
-    const visitorId = String(body.visitorId || "").trim();
-    const sessionId = String(body.sessionId || "").trim();
+    const cookieVisitor = request.cookies.get(VISITOR_COOKIE)?.value?.trim() || "";
+    const bodyVisitor = String(body.visitorId || "").trim();
+    const visitorId = (cookieVisitor || bodyVisitor).slice(0, 64);
+    const sessionId = String(body.sessionId || "").trim().slice(0, 64);
     if (!path.startsWith("/") || !visitorId || !sessionId) {
       return NextResponse.json({ error: "invalid" }, { status: 400 });
     }
@@ -43,7 +77,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, skipped: true });
     }
     if (tooFrequent(`${visitorId}:${path}`)) {
-      return NextResponse.json({ ok: true, deduped: true });
+      return jsonOk({ ok: true, deduped: true }, visitorId);
     }
 
     const referrer = String(body.referrer || "").trim() || null;
@@ -78,7 +112,7 @@ export async function POST(request: NextRequest) {
       utmCampaign: String(body.utmCampaign || "").trim() || null,
     });
 
-    return NextResponse.json({ ok: true });
+    return jsonOk({ ok: true }, visitorId);
   } catch (error) {
     console.error("[POST /api/analytics/collect]", error);
     return NextResponse.json({ error: "collect_failed" }, { status: 500 });
