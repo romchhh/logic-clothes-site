@@ -22,10 +22,15 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "updates_required" }, { status: 400 });
     }
 
+    const results: { id: string; ok: boolean; error?: string }[] = [];
     const touched: string[] = [];
+
     for (const row of updates) {
       const id = String(row.id || "").trim();
-      if (!id) continue;
+      if (!id) {
+        results.push({ id: "", ok: false, error: "missing_id" });
+        continue;
+      }
 
       const patch: {
         inStock?: boolean;
@@ -35,17 +40,38 @@ export async function PUT(request: NextRequest) {
       if (typeof row.madeToOrder === "boolean") {
         patch.madeToOrder = row.madeToOrder;
       }
-      if (!Object.keys(patch).length) continue;
+      if (!Object.keys(patch).length) {
+        results.push({ id, ok: false, error: "patch_required" });
+        continue;
+      }
 
-      const ok = await patchProductColumns(id, patch, { bustCache: false });
-      if (ok) touched.push(id);
+      try {
+        const ok = await patchProductColumns(id, patch, { bustCache: false });
+        if (!ok) {
+          results.push({ id, ok: false, error: "not_found" });
+          continue;
+        }
+        touched.push(id);
+        results.push({ id, ok: true });
+      } catch (err) {
+        results.push({
+          id,
+          ok: false,
+          error: err instanceof Error ? err.message : "server_error",
+        });
+      }
     }
 
     if (touched.length) {
       bustProductCache({ productIds: touched });
     }
 
-    return NextResponse.json({ ok: true, updated: touched.length });
+    const failed = results.filter((r) => !r.ok);
+    return NextResponse.json({
+      ok: failed.length === 0,
+      updated: touched.length,
+      results,
+    });
   } catch (error) {
     console.error("[PUT /api/admin/products/stock]", error);
     return NextResponse.json({ error: "server_error" }, { status: 500 });

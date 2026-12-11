@@ -40,9 +40,13 @@ export function bustProductCache(opts?: { productIds?: string[] }): void {
     "/api/products",
   ];
 
-  for (const id of opts?.productIds ?? []) {
-    const slug = String(id || "").trim();
-    if (!slug) continue;
+  // Per-PDP revalidation is useful for small edits; large bulk batches
+  // would thrash revalidatePath — catalog/tag bust already covers those.
+  const productIds = (opts?.productIds ?? [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean);
+  const detailIds = productIds.length <= 40 ? productIds : [];
+  for (const slug of detailIds) {
     paths.push(`/uk/product/${slug}`, `/en/product/${slug}`);
   }
 

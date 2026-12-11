@@ -4,11 +4,46 @@ import {
   deleteProduct,
   getProductById,
   patchProductColumns,
+  patchProductMedia,
   syncColorVariants,
   upsertProduct,
 } from "@/lib/adminStore";
+import { normalizeMediaAdjust } from "@/lib/mediaAdjust";
 import { productFromBody } from "@/lib/productPayload";
 import { bustProductCache } from "@/lib/productCache";
+import type { ProductMedia } from "@/lib/types";
+
+function parseMediaPatch(body: Record<string, unknown>): ProductMedia[] | null {
+  if (!Array.isArray(body.media) && !Array.isArray(body.images)) return null;
+
+  if (Array.isArray(body.media)) {
+    return body.media
+      .map((m) => {
+        if (!m || typeof m !== "object") return null;
+        const row = m as Record<string, unknown>;
+        const url = String(row.url || "").trim();
+        if (!url) return null;
+        const posterRaw =
+          typeof row.poster === "string" ? row.poster.trim() : "";
+        return {
+          url,
+          type: row.type === "video" ? ("video" as const) : ("image" as const),
+          ...(typeof row.width === "number" ? { width: row.width } : {}),
+          ...(typeof row.height === "number" ? { height: row.height } : {}),
+          ...(normalizeMediaAdjust(row.adjust)
+            ? { adjust: normalizeMediaAdjust(row.adjust) }
+            : {}),
+          ...(posterRaw ? { poster: posterRaw } : {}),
+        };
+      })
+      .filter((m): m is ProductMedia => Boolean(m));
+  }
+
+  return (body.images as unknown[])
+    .map((u) => String(u || "").trim())
+    .filter(Boolean)
+    .map((url) => ({ url, type: "image" as const }));
+}
 
 export const runtime = "nodejs";
 
@@ -40,6 +75,26 @@ export async function PUT(
 
   try {
     const body = (await request.json()) as Record<string, unknown>;
+    // Media-only PUT (legacy crop tools) → light patch, no full child rewrite.
+    const bodyKeys = Object.keys(body).filter(
+      (k) => body[k] !== undefined
+    );
+    const mediaOnly =
+      bodyKeys.length > 0 &&
+      bodyKeys.every((k) => k === "media" || k === "images");
+    if (mediaOnly) {
+      const mediaPatch = parseMediaPatch(body);
+      if (!mediaPatch?.length) {
+        return NextResponse.json({ error: "media_required" }, { status: 400 });
+      }
+      const ok = await patchProductMedia(id, mediaPatch);
+      if (!ok) {
+        return NextResponse.json({ error: "media_update_failed" }, { status: 400 });
+      }
+      const fresh = await getProductById(id);
+      return NextResponse.json(fresh ?? current);
+    }
+
     const product = productFromBody(body, {
       ...current,
       id,
@@ -89,6 +144,17 @@ export async function PATCH(
     if (typeof body.category === "string") {
       columnPatch.category = body.category.trim() || null;
     }
+    if (typeof body.color === "string") {
+      columnPatch.color = body.color.trim();
+    }
+    if (typeof body.colorHex === "string") {
+      columnPatch.colorHex = body.colorHex.trim();
+    }
+    if (body.season !== undefined) {
+      const s = body.season;
+      columnPatch.season =
+        s === "summer" || s === "winter" ? s : null;
+    }
 
     if (body.priceNum !== undefined) {
       const n = Number(body.priceNum);
@@ -123,9 +189,21 @@ export async function PATCH(
       }
     }
 
+    const mediaPatch = parseMediaPatch(body);
     const hasColumns = Object.keys(columnPatch).length > 0;
+    const hasMedia = Boolean(mediaPatch?.length);
+    let touched = false;
+
     if (hasColumns) {
       await patchProductColumns(id, columnPatch, { bustCache: false });
+      touched = true;
+    }
+    if (hasMedia && mediaPatch) {
+      const ok = await patchProductMedia(id, mediaPatch, { bustCache: false });
+      if (!ok) {
+        return NextResponse.json({ error: "media_update_failed" }, { status: 400 });
+      }
+      touched = true;
     }
 
     if (Array.isArray(body.colorVariantIds)) {
@@ -133,7 +211,8 @@ export async function PATCH(
         id,
         (body.colorVariantIds as unknown[]).map(String)
       );
-    } else if (hasColumns) {
+      touched = true;
+    } else if (touched) {
       bustProductCache({ productIds: [id] });
     }
 

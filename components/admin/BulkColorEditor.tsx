@@ -131,12 +131,29 @@ export default function BulkColorEditor() {
   }
 
   async function saveAll() {
-    if (!dirtyIds.length) return;
+    if (!dirtyIds.length) {
+      setSavedMsg(null);
+      setError("Немає змін для збереження");
+      return;
+    }
+
+    const missing = dirtyIds.filter((id) => {
+      const r = rows[id];
+      return !String(r?.colorLabel || "").trim() && !String(r?.groupId || "").trim();
+    });
+    if (missing.length) {
+      setError(
+        `Вкажіть палітру або назву кольору (${missing.length} товарів без кольору)`
+      );
+      return;
+    }
+
+    const idsSnapshot = [...dirtyIds];
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      const updates = dirtyIds.map((id) => ({
+      const updates = idsSnapshot.map((id) => ({
         id,
         groupId: rows[id]?.groupId || null,
         colorLabel: rows[id]?.colorLabel ?? "",
@@ -149,21 +166,57 @@ export default function BulkColorEditor() {
         body: JSON.stringify({ updates }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { updated?: number; ok?: boolean };
-      if (!data.ok) throw new Error("partial_fail");
+      const data = (await res.json()) as {
+        updated?: number;
+        ok?: boolean;
+        results?: Array<{ id: string; ok: boolean; error?: string }>;
+      };
+
+      const savedIds = new Set(
+        (data.results || [])
+          .filter((r) => r.ok && r.id)
+          .map((r) => r.id)
+      );
+      // Fallback if older API shape without per-row results.
+      if (!data.results && data.ok) {
+        for (const id of idsSnapshot) savedIds.add(id);
+      }
 
       clearCachedData(CACHE_KEYS.PRODUCTS);
-      const nextInitial = { ...initial };
-      for (const id of dirtyIds) {
-        nextInitial[id] = { ...rows[id] };
-      }
-      setInitial(nextInitial);
-      setSavedMsg(
-        `Збережено колір для ${data.updated ?? dirtyIds.length} товарів`
+      setInitial((prev) => {
+        const next = { ...prev };
+        for (const id of savedIds) {
+          if (rows[id]) next[id] = { ...rows[id] };
+        }
+        return next;
+      });
+      setProducts((list) =>
+        list.map((p) => {
+          if (!savedIds.has(p.id)) return p;
+          const r = rows[p.id];
+          if (!r) return p;
+          return {
+            ...p,
+            color: r.colorLabel.trim() || p.color,
+            colorHex: previewHex(p, r.groupId, r.colorLabel),
+          };
+        })
       );
+
+      const updated = savedIds.size || data.updated || 0;
+      const failed = idsSnapshot.length - updated;
+      if (failed > 0) {
+        setError(
+          `Збережено ${updated}, не вдалося ${failed}. Перевірте рядки з помилкою й збережіть ще раз.`
+        );
+      } else {
+        setSavedMsg(`Збережено колір для ${updated} товарів`);
+      }
     } catch (e) {
       console.error(e);
-      setError("Не вдалося зберегти кольори");
+      setError(
+        "Не вдалося зберегти кольори — спробуйте ще раз (зміни не скинуто)"
+      );
     } finally {
       setSaving(false);
     }

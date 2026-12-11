@@ -160,18 +160,31 @@ export default function BulkPricesEditor() {
         body: JSON.stringify({ updates }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { updated?: number; ok?: boolean };
-      if (!data.ok) throw new Error("partial_fail");
+      const data = (await res.json()) as {
+        updated?: number;
+        ok?: boolean;
+        results?: Array<{ id: string; ok: boolean }>;
+      };
+      const savedIds = new Set(
+        (data.results || [])
+          .filter((r) => r.ok && r.id)
+          .map((r) => r.id)
+      );
+      if (!data.results && data.ok) {
+        for (const id of idsSnapshot) savedIds.add(id);
+      }
 
       clearCachedData(CACHE_KEYS.PRODUCTS);
-      const nextInitial = { ...initial };
-      for (const id of idsSnapshot) {
-        nextInitial[id] = { ...rows[id] };
-      }
-      setInitial(nextInitial);
+      setInitial((prev) => {
+        const next = { ...prev };
+        for (const id of savedIds) {
+          if (rows[id]) next[id] = { ...rows[id] };
+        }
+        return next;
+      });
       setProducts((list) =>
         list.map((p) => {
-          if (!idsSnapshot.includes(p.id)) return p;
+          if (!savedIds.has(p.id)) return p;
           const u = updates.find((row) => row.id === p.id);
           if (!u) return p;
           return {
@@ -183,10 +196,20 @@ export default function BulkPricesEditor() {
           };
         })
       );
-      setSavedMsg(`Збережено ${data.updated ?? idsSnapshot.length} товарів`);
+      const updated = savedIds.size || data.updated || 0;
+      const failed = idsSnapshot.length - updated;
+      if (failed > 0) {
+        setError(
+          `Збережено ${updated}, не вдалося ${failed}. Збережіть ще раз решту.`
+        );
+      } else {
+        setSavedMsg(`Збережено ${updated} товарів`);
+      }
     } catch (e) {
       console.error(e);
-      setError("Не вдалося зберегти ціни — перевірте значення");
+      setError(
+        "Не вдалося зберегти ціни — перевірте значення (зміни не скинуто)"
+      );
     } finally {
       setSaving(false);
     }

@@ -249,7 +249,7 @@ export default function BulkCropEditor() {
       const res = await fetch(
         `/api/admin/products/${encodeURIComponent(productId)}`,
         {
-          method: "PUT",
+          method: "PATCH",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

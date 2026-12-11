@@ -14,6 +14,8 @@ export {
   sqlGetOrder as getOrderById,
   sqlGetProduct as getProductById,
   sqlPatchProductColumns as patchProductColumns,
+  sqlPatchProductColor as patchProductColor,
+  sqlPatchProductMedia as patchProductMedia,
   sqlReorderProducts as reorderProducts,
   sqlSyncColorVariants as syncColorVariants,
   sqlUpdateOrder as updateOrder,

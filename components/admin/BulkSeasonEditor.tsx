@@ -119,26 +119,49 @@ export default function BulkSeasonEditor() {
         body: JSON.stringify({ updates }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { updated?: number; ok?: boolean };
-      if (!data.ok) throw new Error("partial_fail");
+      const data = (await res.json()) as {
+        updated?: number;
+        ok?: boolean;
+        results?: Array<{ id: string; ok: boolean }>;
+      };
+      const savedIds = new Set(
+        (data.results || [])
+          .filter((r) => r.ok && r.id)
+          .map((r) => r.id)
+      );
+      if (!data.results && data.ok) {
+        for (const id of idsSnapshot) savedIds.add(id);
+      }
 
       clearCachedData(CACHE_KEYS.PRODUCTS);
       setInitial((prev) => {
         const next = { ...prev };
-        for (const id of idsSnapshot) next[id] = { ...rows[id] };
+        for (const id of savedIds) {
+          if (rows[id]) next[id] = { ...rows[id] };
+        }
         return next;
       });
       setProducts((list) =>
         list.map((p) =>
-          idsSnapshot.includes(p.id)
+          savedIds.has(p.id)
             ? { ...p, season: rows[p.id]?.season ?? null }
             : p
         )
       );
-      setSavedMsg(`Збережено: ${data.updated ?? idsSnapshot.length}`);
+      const updated = savedIds.size || data.updated || 0;
+      const failed = idsSnapshot.length - updated;
+      if (failed > 0) {
+        setError(
+          `Збережено ${updated}, не вдалося ${failed}. Збережіть ще раз решту.`
+        );
+      } else {
+        setSavedMsg(`Збережено: ${updated}`);
+      }
     } catch (e) {
       console.error(e);
-      setError("Не вдалося зберегти сезонність");
+      setError(
+        "Не вдалося зберегти сезонність — спробуйте ще раз (зміни не скинуто)"
+      );
     } finally {
       setSaving(false);
     }

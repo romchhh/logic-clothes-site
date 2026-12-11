@@ -582,6 +582,8 @@ export type ProductColumnPatch = {
   isVisible?: boolean;
   category?: string | null;
   isSale?: boolean;
+  color?: string;
+  colorHex?: string;
 };
 
 export async function sqlPatchProductColumns(
@@ -640,6 +642,10 @@ export async function sqlPatchProductColumns(
     add("category", patch.category?.trim() || null);
   }
   if (patch.isSale !== undefined) add("is_sale", Boolean(patch.isSale));
+  if (patch.color !== undefined) add("color", String(patch.color || ""));
+  if (patch.colorHex !== undefined) {
+    add("color_hex", String(patch.colorHex || ""));
+  }
 
   if (!sets.length) return false;
 
@@ -652,6 +658,96 @@ export async function sqlPatchProductColumns(
     values
   );
   const ok = (result.rowCount ?? 0) > 0;
+  if (ok && opts?.bustCache !== false) {
+    bustProductCache({ productIds: [slug] });
+  }
+  return ok;
+}
+
+/** Fast bulk color update: products.color/hex + swatches only (no media rewrite). */
+export async function sqlPatchProductColor(
+  slug: string,
+  input: {
+    color: string;
+    colorHex: string;
+    swatches: ProductSwatch[];
+  },
+  opts?: { bustCache?: boolean }
+): Promise<boolean> {
+  const color = String(input.color || "").trim();
+  if (!color) return false;
+
+  const ok = await withTransaction(async (client) => {
+    const updated = await client.query(
+      `UPDATE products
+       SET color = $2, color_hex = $3, updated_at = NOW()
+       WHERE slug = $1`,
+      [slug, color, String(input.colorHex || "")]
+    );
+    if ((updated.rowCount ?? 0) === 0) return false;
+
+    await client.query(`DELETE FROM product_swatches WHERE product_slug = $1`, [
+      slug,
+    ]);
+    for (let i = 0; i < input.swatches.length; i++) {
+      const sw = input.swatches[i];
+      await client.query(
+        `INSERT INTO product_swatches (product_slug, img, label, hex, sort_order)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [slug, sw.img || "", sw.label || color, sw.hex ?? null, i]
+      );
+    }
+    return true;
+  });
+
+  if (ok && opts?.bustCache !== false) {
+    bustProductCache({ productIds: [slug] });
+  }
+  return ok;
+}
+
+/** Replace product_images only — used by crop/media tools (no sizes/swatches rewrite). */
+export async function sqlPatchProductMedia(
+  slug: string,
+  media: ProductMedia[],
+  opts?: { bustCache?: boolean }
+): Promise<boolean> {
+  const mediaList = media.filter((m) => m?.url);
+  if (!mediaList.length) return false;
+
+  const ok = await withTransaction(async (client) => {
+    const exists = await client.query(`SELECT 1 FROM products WHERE slug = $1`, [
+      slug,
+    ]);
+    if (!exists.rows[0]) return false;
+
+    await client.query(`DELETE FROM product_images WHERE product_slug = $1`, [
+      slug,
+    ]);
+    for (let i = 0; i < mediaList.length; i++) {
+      const m = mediaList[i]!;
+      await client.query(
+        `INSERT INTO product_images (product_slug, url, sort_order, media_type, width, height, adjust_json, poster_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          slug,
+          m.url,
+          i,
+          m.type === "video" ? "video" : "image",
+          m.width ?? null,
+          m.height ?? null,
+          m.adjust ? JSON.stringify(m.adjust) : null,
+          m.poster ?? null,
+        ]
+      );
+    }
+    await client.query(
+      `UPDATE products SET updated_at = NOW() WHERE slug = $1`,
+      [slug]
+    );
+    return true;
+  });
+
   if (ok && opts?.bustCache !== false) {
     bustProductCache({ productIds: [slug] });
   }

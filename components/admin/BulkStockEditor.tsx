@@ -96,12 +96,17 @@ export default function BulkStockEditor() {
   }
 
   async function saveAll() {
-    if (!dirtyIds.length) return;
+    if (!dirtyIds.length) {
+      setSavedMsg(null);
+      setError("Немає змін для збереження");
+      return;
+    }
+    const idsSnapshot = [...dirtyIds];
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      const updates = dirtyIds.map((id) => ({
+      const updates = idsSnapshot.map((id) => ({
         id,
         inStock: rows[id].inStock,
         madeToOrder: rows[id].madeToOrder,
@@ -114,19 +119,53 @@ export default function BulkStockEditor() {
         body: JSON.stringify({ updates }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { updated?: number; ok?: boolean };
-      if (!data.ok) throw new Error("partial_fail");
+      const data = (await res.json()) as {
+        updated?: number;
+        ok?: boolean;
+        results?: Array<{ id: string; ok: boolean }>;
+      };
+      const savedIds = new Set(
+        (data.results || [])
+          .filter((r) => r.ok && r.id)
+          .map((r) => r.id)
+      );
+      if (!data.results && data.ok) {
+        for (const id of idsSnapshot) savedIds.add(id);
+      }
 
       clearCachedData(CACHE_KEYS.PRODUCTS);
-      const nextInitial = { ...initial };
-      for (const id of dirtyIds) {
-        nextInitial[id] = { ...rows[id] };
+      setInitial((prev) => {
+        const next = { ...prev };
+        for (const id of savedIds) {
+          if (rows[id]) next[id] = { ...rows[id] };
+        }
+        return next;
+      });
+      setProducts((list) =>
+        list.map((p) =>
+          savedIds.has(p.id)
+            ? {
+                ...p,
+                inStock: rows[p.id].inStock,
+                madeToOrder: rows[p.id].madeToOrder,
+              }
+            : p
+        )
+      );
+      const updated = savedIds.size || data.updated || 0;
+      const failed = idsSnapshot.length - updated;
+      if (failed > 0) {
+        setError(
+          `Збережено ${updated}, не вдалося ${failed}. Збережіть ще раз решту.`
+        );
+      } else {
+        setSavedMsg(`Збережено ${updated} товарів`);
       }
-      setInitial(nextInitial);
-      setSavedMsg(`Збережено ${data.updated ?? dirtyIds.length} товарів`);
     } catch (e) {
       console.error(e);
-      setError("Не вдалося зберегти статуси");
+      setError(
+        "Не вдалося зберегти статуси — спробуйте ще раз (зміни не скинуто)"
+      );
     } finally {
       setSaving(false);
     }

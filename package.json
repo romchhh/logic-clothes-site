@@ -22,7 +22,8 @@
     "db:push": "node scripts/db-push.mjs",
     "db:init": "node scripts/db-init.mjs",
     "db:setup": "npm run migrate && npm run db:seed",
-    "test:admin-prices": "node scripts/test-admin-prices.mjs"
+    "test:admin-prices": "node scripts/test-admin-prices.mjs",
+    "test:admin-bulk-patches": "node scripts/test-admin-bulk-patches.mjs"
   },
   "dependencies": {
     "heic2any": "0.0.4",
