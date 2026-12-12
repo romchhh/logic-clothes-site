@@ -1,3 +1,5 @@
+import { sortProductsByCreatedAt } from "@/lib/productSort";
+
 export type AdminListSort = "name-asc" | "name-desc" | "date-desc" | "date-asc";
 
 export function parseAdminListSort(
@@ -14,29 +16,19 @@ export function parseAdminListSort(
   return "name-asc";
 }
 
-export function sortByNameAndDate<T extends { name: string; createdAt?: string }>(
-  list: T[],
-  sort: AdminListSort
-): T[] {
-  const next = [...list];
+export function sortByNameAndDate<
+  T extends { id: string; name: string; createdAt?: string },
+>(list: T[], sort: AdminListSort): T[] {
   if (sort === "name-asc") {
-    next.sort((a, b) => a.name.localeCompare(b.name, "uk"));
-  } else if (sort === "name-desc") {
-    next.sort((a, b) => b.name.localeCompare(a.name, "uk"));
-  } else if (sort === "date-desc") {
-    next.sort((a, b) => {
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return tb - ta;
-    });
-  } else {
-    next.sort((a, b) => {
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return ta - tb;
-    });
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, "uk"));
   }
-  return next;
+  if (sort === "name-desc") {
+    return [...list].sort((a, b) => b.name.localeCompare(a.name, "uk"));
+  }
+  return sortProductsByCreatedAt(
+    list,
+    sort === "date-desc" ? "desc" : "asc"
+  );
 }
 
 export const ADMIN_LIST_SORT_OPTIONS: { value: AdminListSort; label: string }[] =

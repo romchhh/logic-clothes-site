@@ -1,4 +1,10 @@
+import {
+  productCreatedAtMs,
+  sortProductsByCreatedAt,
+} from "@/lib/productSort";
 import type { Product } from "@/lib/types";
+
+export { productCreatedAtMs } from "@/lib/productSort";
 
 /** Products appear in «найновіше» for this long after creation (even without the New flag). */
 export const NEW_ARRIVAL_WINDOW_MS = 180 * 24 * 60 * 60 * 1000;
@@ -10,20 +16,9 @@ export function productOnSale(p: Product): boolean {
   );
 }
 
-export function productCreatedAtMs(p: Product): number {
-  if (!p.createdAt) return 0;
-  const t = new Date(p.createdAt).getTime();
-  return Number.isFinite(t) ? t : 0;
-}
-
 /** Newest uploads first. */
 export function sortByNewestFirst(products: Product[]): Product[] {
-  return [...products].sort((a, b) => {
-    const tb = productCreatedAtMs(b);
-    const ta = productCreatedAtMs(a);
-    if (tb !== ta) return tb - ta;
-    return a.id.localeCompare(b.id);
-  });
+  return sortProductsByCreatedAt(products, "desc");
 }
 
 export function productInNewSection(p: Product, now = Date.now()): boolean {

@@ -40,6 +40,7 @@ import {
   productMatchesSeasonFilter,
   type SeasonFilter,
 } from "@/lib/productSeason";
+import { sortProductsByCreatedAt } from "@/lib/productSort";
 import { normalizeBrandSize } from "@/lib/productSizes";
 import type { Product } from "@/lib/types";
 
@@ -168,24 +169,13 @@ export default function CatalogClient({
   ]);
 
   const sortedProducts = useMemo(() => {
-    const list = [...filteredProducts];
     if (sortOrder === "newest" || sortOrder === "oldest") {
-      return list.sort((a, b) => {
-        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        let cmp = tb - ta;
-        if (sortOrder === "oldest") cmp = -cmp;
-        if (cmp !== 0) return cmp;
-        if (Boolean(a.isNew) !== Boolean(b.isNew)) {
-          return a.isNew ? -1 : 1;
-        }
-        const sa = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
-        const sb = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
-        if (sa !== sb) return sa - sb;
-        return a.id.localeCompare(b.id);
-      });
+      return sortProductsByCreatedAt(
+        filteredProducts,
+        sortOrder === "oldest" ? "asc" : "desc"
+      );
     }
-    return list.sort((a, b) => {
+    return [...filteredProducts].sort((a, b) => {
       const pa = Number(a.priceNum) || 0;
       const pb = Number(b.priceNum) || 0;
       return sortOrder === "asc" ? pa - pb : pb - pa;

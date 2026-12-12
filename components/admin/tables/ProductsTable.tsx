@@ -11,6 +11,7 @@ import {
 } from "@/lib/adminProductPrices";
 import { getProductImageSrc } from "@/lib/getFirstProductImage";
 import type { Category } from "@/lib/categories";
+import { sortProductsByCreatedAt } from "@/lib/productSort";
 import type { Product } from "@/lib/types";
 
 const BULK_LINKS = [
@@ -27,31 +28,25 @@ const PER_PAGE = 20;
 type PriceDraftRow = { uah?: string; eur?: string; usd?: string };
 
 function sortProducts(list: Product[], sort: AdminProductsSort): Product[] {
-  const next = [...list];
   if (sort === "name-asc") {
-    next.sort((a, b) => a.name.localeCompare(b.name, "uk"));
-  } else if (sort === "name-desc") {
-    next.sort((a, b) => b.name.localeCompare(a.name, "uk"));
-  } else if (sort === "price-asc") {
-    next.sort((a, b) => a.priceNum - b.priceNum);
-  } else if (sort === "price-desc") {
-    next.sort((a, b) => b.priceNum - a.priceNum);
-  } else if (sort === "date-desc") {
-    next.sort((a, b) => {
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return tb - ta;
-    });
-  } else if (sort === "date-asc") {
-    next.sort((a, b) => {
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return ta - tb;
-    });
-  } else {
-    next.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, "uk"));
   }
-  return next;
+  if (sort === "name-desc") {
+    return [...list].sort((a, b) => b.name.localeCompare(a.name, "uk"));
+  }
+  if (sort === "price-asc") {
+    return [...list].sort((a, b) => a.priceNum - b.priceNum);
+  }
+  if (sort === "price-desc") {
+    return [...list].sort((a, b) => b.priceNum - a.priceNum);
+  }
+  if (sort === "date-desc") {
+    return sortProductsByCreatedAt(list, "desc");
+  }
+  if (sort === "date-asc") {
+    return sortProductsByCreatedAt(list, "asc");
+  }
+  return [...list].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 }
 
 export default function ProductsTable() {
