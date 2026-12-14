@@ -11,8 +11,8 @@ export function productCreatedAtMs(
 
 /**
  * Shared «Додано» order for storefront + admin.
- * Primary: createdAt. Stable tie-break: id.
- * Do not mix in isNew / sortOrder — that made site and admin diverge.
+ * Primary: createdAt. Tie-break: id — reversed with direction so
+ * newest/oldest are true mirrors of each other.
  */
 export function compareProductsByCreatedAt(
   a: Pick<Product, "id" | "createdAt">,
@@ -22,7 +22,8 @@ export function compareProductsByCreatedAt(
   const ta = productCreatedAtMs(a);
   const tb = productCreatedAtMs(b);
   if (ta !== tb) return direction === "desc" ? tb - ta : ta - tb;
-  return a.id.localeCompare(b.id);
+  const byId = a.id.localeCompare(b.id);
+  return direction === "desc" ? -byId : byId;
 }
 
 export function sortProductsByCreatedAt<

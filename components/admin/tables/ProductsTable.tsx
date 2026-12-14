@@ -689,6 +689,10 @@ export default function ProductsTable() {
                           {p.sku != null && p.sku !== ""
                             ? ` · SKU ${p.sku}`
                             : ""}
+                          {p.createdAt &&
+                          (sort === "date-asc" || sort === "date-desc")
+                            ? ` · ${new Date(p.createdAt).toLocaleDateString("uk-UA")}`
+                            : ""}
                         </div>
                       </Link>
                       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-[12px] text-gray-500 dark:text-gray-400">

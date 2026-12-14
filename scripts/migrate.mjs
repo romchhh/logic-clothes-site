@@ -110,6 +110,12 @@ const migrations = [
     description: "First-party site pageview analytics",
     file: "database/migrations/2026-12-06_lc_site_analytics.sql",
   },
+  {
+    id: "2026-12-14_lc_stagger_tied_created_at",
+    description:
+      "Spread identical bulk-import created_at so «Додано» sort works",
+    file: "database/migrations/2026-12-14_lc_stagger_tied_created_at.sql",
+  },
 ];
 
 async function main() {
