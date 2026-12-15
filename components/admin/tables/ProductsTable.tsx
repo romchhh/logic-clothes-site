@@ -6,6 +6,11 @@ import Pagination from "./Pagination";
 import AdminAnchoredMenu from "@/components/admin/AdminAnchoredMenu";
 import type { AdminProductsSort } from "@/lib/adminProductsListState";
 import {
+  clearAdminProductsListState,
+  readAdminProductsListState,
+  writeAdminProductsListState,
+} from "@/lib/adminProductsListState";
+import {
   applyPricePatch,
   parsePriceInput,
 } from "@/lib/adminProductPrices";
@@ -61,6 +66,7 @@ export default function ProductsTable() {
   >("all");
   const [sort, setSort] = useState<AdminProductsSort>("default");
   const [page, setPage] = useState(1);
+  const [listHydrated, setListHydrated] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [priceDraft, setPriceDraft] = useState<Record<string, PriceDraftRow>>(
@@ -70,6 +76,13 @@ export default function ProductsTable() {
   const rowMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    const saved = readAdminProductsListState();
+    setSearch(saved.q);
+    setCategoryId(saved.cat);
+    setSort(saved.sort);
+    setPage(saved.page);
+    setVisibilityFilter(saved.visibility);
+    setListHydrated(true);
     try {
       const msg = sessionStorage.getItem("admin_products_flash");
       if (msg) {
@@ -80,6 +93,17 @@ export default function ProductsTable() {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (!listHydrated) return;
+    writeAdminProductsListState({
+      q: search,
+      cat: categoryId,
+      sort,
+      page,
+      visibility: visibilityFilter,
+    });
+  }, [listHydrated, search, categoryId, sort, page, visibilityFilter]);
 
   const categoryLabels = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c.label.uk])),
@@ -182,8 +206,10 @@ export default function ProductsTable() {
   );
 
   useEffect(() => {
+    // Don't clamp while the list is empty/loading — that would wipe a restored page.
+    if (!listHydrated || loading) return;
     if (page !== currentPage) setPage(currentPage);
-  }, [page, currentPage]);
+  }, [listHydrated, loading, page, currentPage]);
 
   const productCategories = useMemo(
     () =>
@@ -378,6 +404,7 @@ export default function ProductsTable() {
     setVisibilityFilter("all");
     setSort("default");
     setPage(1);
+    clearAdminProductsListState();
   }
 
   const hasActiveFilters =
@@ -412,7 +439,7 @@ export default function ProductsTable() {
             {counts.inStock} в наявності
             {counts.made ? ` · ${counts.made} за 14 днів` : ""}
             {counts.out ? ` · ${counts.out} без статусу` : ""}
-            {" · "}фільтри не зберігаються
+            {" · "}сторінка й фільтри зберігаються в сесії
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">

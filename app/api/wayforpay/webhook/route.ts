@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrderById, updateOrder } from "@/lib/adminStore";
+import { sendOrderTelegramNotification } from "@/lib/orderTelegram";
+import type { CheckoutPayload } from "@/lib/types";
 import {
   generateWebhookResponseSignature,
   getWayForPayConfig,
@@ -115,6 +117,37 @@ export async function POST(req: NextRequest) {
             status: order.status === "new" ? "processing" : order.status,
           });
           console.log(`[WayForPay Webhook] Order ${orderReference} marked paid`);
+        }
+
+        // Full order → Telegram once after successful pay (retry if prior send failed).
+        if (!order.notified && Array.isArray(order.items) && order.items.length) {
+          try {
+            const payload: CheckoutPayload = {
+              customerName: order.customerName,
+              phone: order.phone,
+              email: order.email,
+              deliveryMethod: order.deliveryMethod,
+              paymentType: order.paymentType,
+              city: order.city,
+              address: order.address,
+              comment: order.comment,
+              locale: order.locale || "uk",
+              items: order.items,
+            };
+            const ok = await sendOrderTelegramNotification(
+              payload,
+              orderReference,
+              {
+                amountToPay: amountNum || order.amountToPay || order.total,
+                paymentPaid: true,
+              }
+            );
+            if (ok) {
+              await updateOrder(orderReference, { notified: true });
+            }
+          } catch (err) {
+            console.error("[WayForPay Webhook] telegram", err);
+          }
         }
       } else {
         console.warn(`[WayForPay Webhook] Order not found: ${orderReference}`);

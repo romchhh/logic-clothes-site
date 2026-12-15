@@ -35,7 +35,11 @@ type Props = {
 
 type PendingImage = { file: File; replaceUrl: string | null };
 
-export default function ProductMediaManager({ media, onChange }: Props) {
+export default function ProductMediaManager({
+  media: mediaProp,
+  onChange,
+}: Props) {
+  const media = Array.isArray(mediaProp) ? mediaProp : [];
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadPct, setUploadPct] = useState<number | null>(null);

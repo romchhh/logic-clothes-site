@@ -231,6 +231,33 @@ function prunePaletteSelection(next: PaletteSelection): PaletteSelection {
   return { ...next, labels };
 }
 
+/** Merge incomplete local drafts so array fields never crash the editor. */
+function sanitizeFormState(raw: Partial<FormState> | null | undefined): FormState {
+  const base = { ...EMPTY, ...(raw ?? {}) };
+  const media = Array.isArray(raw?.media)
+    ? raw!.media!.filter(
+        (m): m is ProductMedia =>
+          Boolean(m) && typeof m === "object" && typeof m.url === "string"
+      )
+    : [];
+  return {
+    ...base,
+    sizeOptions: Array.isArray(raw?.sizeOptions) ? raw!.sizeOptions! : [],
+    lengthOptions: Array.isArray(raw?.lengthOptions) ? raw!.lengthOptions! : [],
+    materialOptions: Array.isArray(raw?.materialOptions)
+      ? raw!.materialOptions!
+      : [],
+    garmentMeasures: {
+      ...emptyGarmentMeasures(),
+      ...(raw?.garmentMeasures && typeof raw.garmentMeasures === "object"
+        ? raw.garmentMeasures
+        : {}),
+    },
+    media,
+    season: normalizeProductSeason(base.season),
+  };
+}
+
 export default function ProductForm({ productId }: Props) {
   const router = useRouter();
   const isEdit = Boolean(productId);
@@ -553,7 +580,7 @@ export default function ProductForm({ productId }: Props) {
 
         const draft = readAdminFormDraft<ProductFormDraft>(draftKey);
         if (draft?.form) {
-          setForm(draft.form);
+          setForm(sanitizeFormState(draft.form));
           if (draft.paletteSelection) {
             const merged = normalizePaletteSelection(draft.paletteSelection);
             const legacyColor = (
@@ -605,7 +632,7 @@ export default function ProductForm({ productId }: Props) {
     if (isEdit) return;
     const draft = readAdminFormDraft<ProductFormDraft>(draftKey);
     if (draft?.form) {
-      setForm(draft.form);
+      setForm(sanitizeFormState(draft.form));
       if (draft.paletteSelection) {
         const merged = normalizePaletteSelection(draft.paletteSelection);
         const legacyColor = (draft.form as { colorLabel?: string }).colorLabel?.trim();

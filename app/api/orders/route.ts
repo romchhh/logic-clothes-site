@@ -186,17 +186,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "store_failed" }, { status: 500 });
     }
 
-    // Telegram for COD immediately; for card payments also notify (pending)
-    const notified = await sendOrderTelegramNotification(payload, orderId, {
-      amountToPay,
-      paymentPending: needsOnlinePay,
-    });
-    if (notified) {
+    // COD → Telegram now. WayForPay (full/prepay) → only after webhook Approved.
+    let notified = false;
+    if (!needsOnlinePay) {
       try {
-        const { updateOrder } = await import("@/lib/adminStore");
-        await updateOrder(orderId, { notified: true });
-      } catch {
-        /* non-fatal */
+        notified = await sendOrderTelegramNotification(payload, orderId);
+        if (notified) {
+          const { updateOrder } = await import("@/lib/adminStore");
+          await updateOrder(orderId, { notified: true });
+        }
+      } catch (tgError) {
+        console.error("[POST /api/orders] telegram", tgError);
       }
     }
 

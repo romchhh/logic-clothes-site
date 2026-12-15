@@ -22,6 +22,42 @@ const nextConfig = {
   poweredByHeader: false,
   trailingSlash: false,
   productionBrowserSourceMaps: false,
+  async redirects() {
+    // Legacy Shopify/old-site paths → current App Router URLs (308).
+    const lang = ":lang(uk|en)";
+    return [
+      {
+        source: `/${lang}/category/all-items`,
+        destination: `/${lang}/catalog?category=all`,
+        permanent: true,
+      },
+      {
+        source: `/${lang}/category/shirts`,
+        destination: `/${lang}/catalog?category=shirts-and-blouses`,
+        permanent: true,
+      },
+      {
+        source: `/${lang}/category/accessories`,
+        destination: `/${lang}/catalog?category=accessories`,
+        permanent: true,
+      },
+      {
+        source: `/${lang}/category/coats-vests`,
+        destination: `/${lang}/catalog?category=outerwear`,
+        permanent: true,
+      },
+      {
+        source: `/${lang}/how-to-buy`,
+        destination: `/${lang}/shipping-payment`,
+        permanent: true,
+      },
+      {
+        source: `/${lang}/contact`,
+        destination: `/${lang}/contacts`,
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {
