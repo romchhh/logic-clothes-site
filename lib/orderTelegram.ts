@@ -19,7 +19,8 @@ const PAYMENT_LABELS: Record<PaymentType, string> = {
   pay_after: "Післяплата",
 };
 
-const TG_MAX_LEN = 3900;
+const TG_CAPTION_MAX = 1024;
+const TG_TEXT_MAX = 3900;
 const TG_MEDIA_GROUP_MAX = 10;
 const VIDEO_URL_RE =
   /\.(mp4|m4v|mov|webm|ogv|ogg|avi|mkv|3gp|3g2|wmv)(\?|#|$)/i;
@@ -34,6 +35,12 @@ function escapeHtml(value: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function clipCaption(text: string, max = TG_CAPTION_MAX): string {
+  if (text.length <= max) return text;
+  const marker = "\n…";
+  return `${text.slice(0, max - marker.length)}${marker}`;
 }
 
 async function resolveTelegramCreds(): Promise<{
@@ -66,158 +73,17 @@ function absoluteMediaUrl(base: string, path: string): string | null {
   return `${base}${raw.startsWith("/") ? raw : `/${raw}`}`;
 }
 
-async function sendTelegramHtml(
-  creds: { token: string; chatId: string },
-  text: string
-): Promise<boolean> {
-  const body =
-    text.length > TG_MAX_LEN
-      ? `${text.slice(0, TG_MAX_LEN)}\n\n… <i>(повідомлення обрізано)</i>`
-      : text;
-
-  try {
-    const res = await fetch(
-      `https://api.telegram.org/bot${creds.token}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: creds.chatId,
-          text: body,
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-        }),
-      }
-    );
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      console.error("[telegram] send failed", res.status, errBody);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error("[telegram] network error", err);
-    return false;
-  }
-}
-
-type OrderPhoto = { url: string; caption: string };
-
-function collectOrderPhotos(
-  payload: CheckoutPayload,
-  base: string
-): OrderPhoto[] {
-  const out: OrderPhoto[] = [];
+function collectPhotoUrls(payload: CheckoutPayload, base: string): string[] {
+  const out: string[] = [];
   const seen = new Set<string>();
-
-  payload.items.forEach((item, i) => {
+  for (const item of payload.items) {
     const abs = absoluteMediaUrl(base, item.image || "");
-    if (!abs || seen.has(abs)) return;
+    if (!abs || seen.has(abs)) continue;
     seen.add(abs);
-    const variants = variantLines(item)
-      .map((l) => l.value)
-      .filter(Boolean)
-      .join(" · ");
-    const caption = [
-      `${i + 1}. ${escapeHtml(item.name)}`,
-      escapeHtml(variants),
-    ]
-      .filter(Boolean)
-      .join("\n")
-      .slice(0, 900);
-    out.push({ url: abs, caption });
-  });
-
+    out.push(abs);
+    if (out.length >= TG_MEDIA_GROUP_MAX) break;
+  }
   return out;
-}
-
-async function sendOrderPhotos(
-  creds: { token: string; chatId: string },
-  photos: OrderPhoto[]
-): Promise<void> {
-  if (!photos.length) return;
-
-  // One photo → sendPhoto with caption under the image.
-  if (photos.length === 1) {
-    try {
-      const res = await fetch(
-        `https://api.telegram.org/bot${creds.token}/sendPhoto`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: creds.chatId,
-            photo: photos[0].url,
-            caption: photos[0].caption,
-            parse_mode: "HTML",
-          }),
-        }
-      );
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => "");
-        console.error("[telegram] sendPhoto failed", res.status, errBody);
-      }
-    } catch (err) {
-      console.error("[telegram] sendPhoto network error", err);
-    }
-    return;
-  }
-
-  // Album: Telegram allows up to 10; only first may carry a caption.
-  for (let offset = 0; offset < photos.length; offset += TG_MEDIA_GROUP_MAX) {
-    const chunk = photos.slice(offset, offset + TG_MEDIA_GROUP_MAX);
-    const media = chunk.map((p, idx) => ({
-      type: "photo" as const,
-      media: p.url,
-      ...(idx === 0
-        ? {
-            caption:
-              chunk.length === 1
-                ? p.caption
-                : chunk.map((x) => x.caption).join("\n").slice(0, 1024),
-            parse_mode: "HTML" as const,
-          }
-        : {}),
-    }));
-
-    try {
-      const res = await fetch(
-        `https://api.telegram.org/bot${creds.token}/sendMediaGroup`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: creds.chatId,
-            media,
-          }),
-        }
-      );
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => "");
-        console.error("[telegram] sendMediaGroup failed", res.status, errBody);
-        // Fallback: try each photo alone so one bad URL doesn't hide the rest.
-        for (const p of chunk) {
-          try {
-            await fetch(`https://api.telegram.org/bot${creds.token}/sendPhoto`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                chat_id: creds.chatId,
-                photo: p.url,
-                caption: p.caption,
-                parse_mode: "HTML",
-              }),
-            });
-          } catch {
-            /* ignore single */
-          }
-        }
-      }
-    } catch (err) {
-      console.error("[telegram] sendMediaGroup network error", err);
-    }
-  }
 }
 
 /** Split buyer comment vs «Отримувач: …» / «Recipient: …» lines. */
@@ -245,25 +111,181 @@ function splitComment(comment: string | undefined): {
   };
 }
 
-function formatOrderItems(payload: CheckoutPayload): string {
+function formatOrderItemsCompact(payload: CheckoutPayload): string {
   return payload.items
     .map((item, i) => {
       const name = escapeHtml(item.name);
-      const id = escapeHtml(item.productId);
       const variants = variantLines(item)
-        .map((l) => `${escapeHtml(l.label)}: ${escapeHtml(l.value)}`)
+        .map((l) => escapeHtml(l.value))
+        .filter(Boolean)
         .join(" · ");
-      const unit = formatMoney(item.priceNum);
       const lineTotal = formatMoney(item.priceNum * item.quantity);
-      const bits = [
-        `<b>${i + 1}. ${name}</b>`,
-        `   <code>${id}</code>`,
-      ];
-      if (variants) bits.push(`   ${variants}`);
-      bits.push(`   ×${item.quantity} · ${unit} = <b>${lineTotal}</b>`);
-      return bits.join("\n");
+      const mid = variants ? ` · ${variants}` : "";
+      return `${i + 1}. <b>${name}</b>${mid}\n   ×${item.quantity} · ${lineTotal}`;
     })
-    .join("\n\n");
+    .join("\n");
+}
+
+function buildOrderCaption(
+  payload: CheckoutPayload,
+  orderId: string,
+  opts?: { amountToPay?: number; paymentPaid?: boolean }
+): string {
+  const total = payload.items.reduce(
+    (sum, item) => sum + item.priceNum * item.quantity,
+    0
+  );
+  const paymentType = payload.paymentType || "pay_after";
+  const { recipient, note } = splitComment(payload.comment);
+  const isPickup = payload.deliveryMethod === "pickup";
+
+  const payLine =
+    opts?.amountToPay != null && opts.amountToPay > 0
+      ? `\n💳 <b>${opts.paymentPaid ? "Оплачено" : "До оплати"}:</b> ${formatMoney(opts.amountToPay)}${
+          opts.paymentPaid ? " ✅" : ""
+        }`
+      : "";
+
+  const locationParts: string[] = [];
+  if (payload.country) locationParts.push(escapeHtml(payload.country));
+  if (payload.postalCode) locationParts.push(escapeHtml(payload.postalCode));
+  if (!isPickup) {
+    locationParts.push(escapeHtml(payload.city));
+    locationParts.push(escapeHtml(payload.address));
+  }
+
+  const lines = [
+    `🛒 <b>Замовлення · ${escapeHtml(SITE_NAME)}</b>`,
+    `🆔 <code>${escapeHtml(orderId)}</code>`,
+    `👤 ${escapeHtml(payload.customerName)} · ${escapeHtml(payload.phone)}`,
+    payload.email ? `📧 ${escapeHtml(payload.email)}` : null,
+    recipient ? `👥 ${escapeHtml(recipient)}` : null,
+    `🚚 ${
+      DELIVERY_LABELS[payload.deliveryMethod] ||
+      escapeHtml(payload.deliveryMethod)
+    }`,
+    `💰 ${PAYMENT_LABELS[paymentType] || escapeHtml(paymentType)}${payLine}`,
+    locationParts.length ? `📍 ${locationParts.join(" · ")}` : null,
+    note ? `📝 ${escapeHtml(note)}` : null,
+    "",
+    `📦 <b>Товари (${payload.items.length}):</b>`,
+    formatOrderItemsCompact(payload),
+    "",
+    `🧾 <b>Разом:</b> ${formatMoney(total)}`,
+  ].filter((x): x is string => x != null);
+
+  return clipCaption(lines.join("\n"));
+}
+
+async function sendTelegramText(
+  creds: { token: string; chatId: string },
+  text: string
+): Promise<boolean> {
+  const body =
+    text.length > TG_TEXT_MAX
+      ? `${text.slice(0, TG_TEXT_MAX)}\n\n…`
+      : text;
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${creds.token}/sendMessage`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: creds.chatId,
+          text: body,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        }),
+      }
+    );
+    if (!res.ok) {
+      console.error(
+        "[telegram] sendMessage failed",
+        res.status,
+        await res.text().catch(() => "")
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[telegram] sendMessage network error", err);
+    return false;
+  }
+}
+
+/** One album: photos + order details as caption on the first photo. */
+async function sendOrderMediaGroup(
+  creds: { token: string; chatId: string },
+  photos: string[],
+  caption: string
+): Promise<boolean> {
+  if (!photos.length) return false;
+
+  // Telegram sendMediaGroup requires 2–10 items; single photo → sendPhoto.
+  if (photos.length === 1) {
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${creds.token}/sendPhoto`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: creds.chatId,
+            photo: photos[0],
+            caption,
+            parse_mode: "HTML",
+          }),
+        }
+      );
+      if (!res.ok) {
+        console.error(
+          "[telegram] sendPhoto failed",
+          res.status,
+          await res.text().catch(() => "")
+        );
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error("[telegram] sendPhoto network error", err);
+      return false;
+    }
+  }
+
+  const media = photos.slice(0, TG_MEDIA_GROUP_MAX).map((url, idx) => ({
+    type: "photo" as const,
+    media: url,
+    ...(idx === 0
+      ? { caption, parse_mode: "HTML" as const }
+      : {}),
+  }));
+
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${creds.token}/sendMediaGroup`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: creds.chatId,
+          media,
+        }),
+      }
+    );
+    if (!res.ok) {
+      console.error(
+        "[telegram] sendMediaGroup failed",
+        res.status,
+        await res.text().catch(() => "")
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[telegram] sendMediaGroup network error", err);
+    return false;
+  }
 }
 
 export async function sendOrderTelegramNotification(
@@ -277,80 +299,19 @@ export async function sendOrderTelegramNotification(
     return false;
   }
 
-  const total = payload.items.reduce(
-    (sum, item) => sum + item.priceNum * item.quantity,
-    0
-  );
+  const caption = buildOrderCaption(payload, orderId, opts);
 
-  const paymentType = payload.paymentType || "pay_after";
-  const { recipient, note } = splitComment(payload.comment);
-  const isPickup = payload.deliveryMethod === "pickup";
-
-  const payLine =
-    opts?.amountToPay != null && opts.amountToPay > 0
-      ? `\n💳 <b>${opts.paymentPaid ? "Оплачено" : "До оплати"}:</b> ${formatMoney(opts.amountToPay)}${
-          opts.paymentPaid ? " ✅" : ""
-        }`
-      : "";
-
-  const locationLines: string[] = [];
-  if (payload.country) {
-    locationLines.push(`🌍 <b>Країна:</b> ${escapeHtml(payload.country)}`);
-  }
-  if (payload.postalCode) {
-    locationLines.push(`📮 <b>Індекс:</b> ${escapeHtml(payload.postalCode)}`);
-  }
-  if (!isPickup) {
-    locationLines.push(`🏙️ <b>Місто:</b> ${escapeHtml(payload.city)}`);
-    locationLines.push(`🏤 <b>Адреса:</b> ${escapeHtml(payload.address)}`);
-  } else if (payload.city?.trim() || payload.address?.trim()) {
-    const city = payload.city.trim();
-    const addr = payload.address.trim();
-    if (city && !/софіївськ/i.test(city)) {
-      locationLines.push(`🏙️ <b>Місто:</b> ${escapeHtml(city)}`);
-    }
-    if (addr && !/софіївськ/i.test(addr)) {
-      locationLines.push(`🏤 <b>Адреса:</b> ${escapeHtml(addr)}`);
-    }
-  }
-
-  const text = `
-🛒 <b>Нове замовлення · ${escapeHtml(SITE_NAME)}</b>
-
-🆔 <b>ID:</b> <code>${escapeHtml(orderId)}</code>
-🌐 <b>Мова:</b> ${(payload.locale || "uk").toUpperCase()}
-
-👤 <b>Покупець:</b> ${escapeHtml(payload.customerName)}
-📱 <b>Тел:</b> ${escapeHtml(payload.phone)}
-📧 <b>Email:</b> ${escapeHtml(payload.email || "—")}${
-    recipient
-      ? `\n👥 <b>Отримувач:</b> ${escapeHtml(recipient)}`
-      : ""
-  }
-🚚 <b>Доставка:</b> ${
-    DELIVERY_LABELS[payload.deliveryMethod] ||
-    escapeHtml(payload.deliveryMethod)
-  }
-💰 <b>Оплата:</b> ${PAYMENT_LABELS[paymentType] || escapeHtml(paymentType)}${payLine}
-${locationLines.length ? `${locationLines.join("\n")}\n` : ""}📝 <b>Коментар:</b> ${escapeHtml(note || "—")}
-
-📦 <b>Товари (${payload.items.length}):</b>
-${formatOrderItems(payload)}
-
-🧾 <b>Разом:</b> ${formatMoney(total)}
-`.trim();
-
-  const ok = await sendTelegramHtml(creds, text);
-  if (!ok) return false;
-
-  // Photos are best-effort — text already delivered.
   try {
     const base = await siteBase();
-    const photos = collectOrderPhotos(payload, base);
-    await sendOrderPhotos(creds, photos);
+    const photos = collectPhotoUrls(payload, base);
+    if (photos.length) {
+      const ok = await sendOrderMediaGroup(creds, photos, caption);
+      if (ok) return true;
+      // Photo URL rejected → still deliver the order as text.
+    }
   } catch (err) {
-    console.error("[telegram] photos", err);
+    console.error("[telegram] media group", err);
   }
 
-  return true;
+  return sendTelegramText(creds, caption);
 }
