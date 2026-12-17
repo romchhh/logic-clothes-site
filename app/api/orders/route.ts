@@ -107,6 +107,14 @@ export async function POST(req: NextRequest) {
         typeof raw.color === "string"
           ? raw.color.trim()
           : product.color?.trim() || undefined;
+      const fromClient =
+        typeof raw.image === "string" ? raw.image.trim() : "";
+      const fromMedia =
+        product.media?.find((m) => m.type === "image" && m.url)?.url ||
+        product.media?.find((m) => m.poster)?.poster ||
+        "";
+      const fromImages = Array.isArray(product.images) ? product.images[0] : "";
+      const image = fromClient || fromMedia || fromImages || undefined;
       items.push({
         productId: product.id,
         name: String(raw.name || product.name),
@@ -117,6 +125,7 @@ export async function POST(req: NextRequest) {
         ...(color ? { color } : {}),
         quantity: qty,
         priceNum: Number(product.priceNum),
+        ...(image ? { image } : {}),
       });
     }
 

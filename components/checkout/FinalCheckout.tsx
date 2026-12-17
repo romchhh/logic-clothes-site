@@ -375,6 +375,7 @@ export default function FinalCheckout({
             color: item.color,
             quantity: item.quantity,
             priceNum: item.priceNum,
+            image: item.image,
           })),
         }),
       });

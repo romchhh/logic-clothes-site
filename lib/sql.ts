@@ -844,10 +844,23 @@ const ORDER_SELECT = `
             'quantity', oi.quantity,
             'priceNum', oi.price_num,
             'image', (
-              SELECT pi.url
+              SELECT COALESCE(
+                NULLIF(
+                  CASE
+                    WHEN pi.media_type = 'video' THEN pi.poster_url
+                    ELSE pi.url
+                  END,
+                  ''
+                ),
+                NULLIF(pi.poster_url, ''),
+                pi.url
+              )
               FROM product_images pi
               WHERE pi.product_slug = oi.product_id
-              ORDER BY pi.sort_order ASC, pi.id ASC
+              ORDER BY
+                CASE WHEN pi.media_type = 'video' THEN 1 ELSE 0 END,
+                pi.sort_order ASC,
+                pi.id ASC
               LIMIT 1
             )
           )
